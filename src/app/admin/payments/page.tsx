@@ -1,16 +1,17 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { FieldValue } from 'firebase-admin/firestore';
 import { Eye, FileCheck2, FileWarning, CopyCheck, XCircle } from 'lucide-react';
-import { getServerDb } from '@/lib/firebase/server';
-import { COLLECTIONS } from '@/types/firestore';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { DashboardLayout, EmptyState, StatCard } from '@/components/layout/dashboard';
 import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
 import { PaymentStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireAdmin } from '@/lib/auth/guards';
-import { markPaymentFailed, markPaymentPaid } from '@/lib/payments/process';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { requireSessionUser } from '@/lib/auth/session';
+import { listD1PaymentReviews } from '@/lib/payments/d1-payment-review';
+import { D1PaymentReviewList } from '@/components/admin/d1-payment-review-list';
+import {listD1PackageRefunds} from '@/lib/payments/d1-package-refund-list';
+import {PackageRefundList} from '@/components/admin/package-refund-list';
 
 interface AdminPaymentsProps {
   searchParams: Promise<{ status?: string }>;
@@ -33,9 +34,28 @@ const SLIP_REASON_LABELS: Record<string, string> = {
 };
 
 export default async function AdminPaymentsPage({ searchParams }: AdminPaymentsProps) {
-  const { session, db } = await requireAdmin();
   const params = await searchParams;
   const statusFilter = params.status === 'all' ? '' : (params.status || 'awaiting_review');
+  const d1 = getSessionDatabase();
+  if (d1) {
+    const session = await requireSessionUser();
+    if (session.role !== 'admin') redirect('/dashboard');
+    const [items,packages] = await Promise.all([listD1PaymentReviews(d1, statusFilter || 'all'),listD1PackageRefunds(d1)]);
+    return (
+      <main className="mx-auto max-w-3xl space-y-5 px-5 py-10">
+        <h1 className="text-2xl font-bold text-slate-900">ตรวจสอบการชำระเงิน</h1>
+        <p className="text-sm text-slate-600">ตรวจสอบสลิปจาก R2 ก่อนอนุมัติการโอนเงิน</p>
+        <D1PaymentReviewList initialItems={items} />
+        <PackageRefundList items={packages}/>
+      </main>
+    );
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const { FieldValue } = await import('firebase-admin/firestore');
+  const { DashboardLayout, EmptyState, StatCard } = await import('@/components/layout/dashboard');
+  const { markPaymentFailed, markPaymentPaid } = await import('@/lib/payments/process');
+  const { session, db } = await requireAdmin();
 
   const paymentsSnap = await db.collection(COLLECTIONS.PAYMENTS)
     .where('method', '==', 'bank_transfer')

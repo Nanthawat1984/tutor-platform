@@ -7,6 +7,7 @@ import { getAuth as getAdminAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore, type Firestore } from 'firebase-admin/firestore';
 import { getStorage as getAdminStorage, type Storage } from 'firebase-admin/storage';
 import { getFirebaseAdminEnv } from './admin-env';
+import { getSessionDatabase } from '../auth/session-db';
 
 let adminApp: App | null = null;
 let adminAuth: Auth | null = null;
@@ -24,6 +25,10 @@ function connectServerEmulators() {
 }
 
 function initAdmin() {
+  // Cloudflare Workers use D1/R2 as the authoritative store. Never attempt to
+  // initialize Firebase Admin in that runtime: there are no Firebase service
+  // credentials there, and a legacy page must fail closed instead of throwing.
+  if (getSessionDatabase()) return null;
   if (adminApp) return adminApp;
   connectServerEmulators();
 
@@ -48,6 +53,7 @@ function initAdmin() {
 }
 
 export function getServerAuth() {
+  if (getSessionDatabase()) return null;
   if (!adminAuth) {
     const app = initAdmin();
     if (app) adminAuth = getAdminAuth(app);
@@ -56,6 +62,7 @@ export function getServerAuth() {
 }
 
 export function getServerDb() {
+  if (getSessionDatabase()) return null;
   if (!adminDb) {
     const app = initAdmin();
     if (app) adminDb = getAdminFirestore(app, 'tutor');
@@ -64,6 +71,7 @@ export function getServerDb() {
 }
 
 export function getServerStorage() {
+  if (getSessionDatabase()) return null;
   if (!adminStorage) {
     const app = initAdmin();
     if (app) adminStorage = getAdminStorage(app);

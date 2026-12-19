@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getServerDb } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { COLLECTIONS } from '@/types/firestore';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { exportD1ParentData } from '@/lib/auth/d1-pdpa';
 
 // GET /api/me/export — PDPA self-service: returns the caller's own profile,
 // students, bookings, payments (without internal fee fields), reviews and
@@ -9,6 +9,14 @@ import { COLLECTIONS } from '@/types/firestore';
 export async function GET() {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (session.role !== 'parent') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    const data = await exportD1ParentData(d1, session.uid);
+    return data ? NextResponse.json(data) : NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
   const db = getServerDb();
   if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 

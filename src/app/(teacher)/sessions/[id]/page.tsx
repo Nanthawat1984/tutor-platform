@@ -1,4 +1,3 @@
-import { getServerDb } from '@/lib/firebase/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { AlertTriangle, ArrowLeft, CalendarDays, Clock, CreditCard, Flag, MapPin } from 'lucide-react';
@@ -7,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { DashboardLayout } from '@/components/layout/dashboard';
 import { TEACHER_NAV_ITEMS } from '@/components/layout/nav';
 import { AttendanceStatusBadge, BookingStatusBadge, PaymentStatusBadge } from '@/components/ui/badge';
-import { COLLECTIONS } from '@/types/firestore';
 import { formatCurrency, formatDate, formatTime } from '@/lib/utils';
 import { requireSessionUser } from '@/lib/auth/session';
 import { PAYMENT_METHODS } from '@/lib/payments/config';
@@ -21,6 +19,9 @@ import {
   type AvailabilitySchedule,
 } from '@/lib/booking/availability';
 import { hoursUntilSession } from '@/lib/booking-policy';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getD1BookingDetails, listD1BookingRescheduleSlots } from '@/lib/bookings/d1-booking-detail';
+import { D1BookingDetailsPage } from '@/components/booking/d1-booking-details';
 
 function getBangkokDateString(date: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -40,10 +41,23 @@ export default async function TeacherSessionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const db = getServerDb();
-  if (!db) return redirect('/login');
   const session = await requireSessionUser();
   const { id: bookingId } = await params;
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (session.role !== 'teacher') redirect(session.role === 'parent' ? '/my-bookings' : '/admin/dashboard');
+    const booking = await getD1BookingDetails(d1, { bookingId, uid: session.uid, role: 'teacher' });
+    if (!booking) return redirect('/attendance');
+    const disputeOpen = booking.dispute?.status === 'open';
+    const canReschedule = (booking.status === 'confirmed' || booking.status === 'pending') && !disputeOpen
+      && (hoursUntilSession(booking.bookingDate, booking.startTime) || 0) > 0;
+    const slots = canReschedule ? await listD1BookingRescheduleSlots(d1, booking) : [];
+    return <D1BookingDetailsPage booking={booking} role="teacher" userName={session.displayName || 'คุณครู'} rescheduleSlots={slots} />;
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const db = getServerDb();
+  if (!db) return redirect('/login');
 
   const bookingSnap = await db.collection(COLLECTIONS.BOOKINGS).doc(bookingId).get();
   if (!bookingSnap.exists) return redirect('/attendance');

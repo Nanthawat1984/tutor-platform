@@ -10,7 +10,7 @@ export type StripeConnectStatus = {
   mode: StripeConnectMode;
 };
 
-const STRIPE_CONNECT_API_VERSION = '2026-07-29.preview';
+const STRIPE_CONNECT_API_VERSION = '2026-11-18.endive';
 
 export function getStripeConnectMode(): StripeConnectMode {
   if (process.env.STRIPE_CONNECT_ENABLED !== 'true') return 'disabled';
@@ -128,14 +128,21 @@ export async function createStripeConnectOnboardingLink(opts: {
   returnUrl: string;
   refreshUrl: string;
 }): Promise<string> {
-  const stripe = getStripeClient();
-  if (!stripe) throw new Error('Stripe is not configured');
-  const link = await stripe.accountLinks.create({
-    account: opts.accountId,
-    return_url: opts.returnUrl,
-    refresh_url: opts.refreshUrl,
-    type: 'account_onboarding',
+  if (!/^acct_[A-Za-z0-9]+$/.test(opts.accountId)) throw new Error('Invalid Stripe Connect account id');
+  const link = await stripeV2Request<{ url?: string }>('/v2/core/account_links', {
+    method: 'POST',
+    body: JSON.stringify({
+      account: opts.accountId,
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: {
+          return_url: opts.returnUrl,
+          refresh_url: opts.refreshUrl,
+        },
+      },
+    }),
   });
+  if (typeof link.url !== 'string' || !link.url) throw new Error('Stripe did not return an onboarding link');
   return link.url;
 }
 

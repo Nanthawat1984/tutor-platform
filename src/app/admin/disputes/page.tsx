@@ -1,16 +1,15 @@
-import { getServerDb } from '@/lib/firebase/server';
 import { redirect } from 'next/navigation';
-import { COLLECTIONS } from '@/types/firestore';
 import { formatDate, formatTime } from '@/lib/utils';
-import { DashboardLayout, EmptyState } from '@/components/layout/dashboard';
 import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
 import { BookingStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Textarea, Select } from '@/components/ui/input';
 import { requireSessionUser } from '@/lib/auth/session';
-import { resolveBookingDispute } from '@/lib/booking-actions';
 import { AlertTriangle, CheckCircle2, Flag, Scale, Wallet } from 'lucide-react';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { listD1Disputes } from '@/lib/bookings/d1-lifecycle';
+import { D1DisputeList } from '@/components/admin/d1-dispute-list';
 
 // ผลตัดสินข้อพิพาท — เลือกได้ว่าจะคืนเครดิตผู้ปกครองหรือไม่
 // (คืนเป็นเครดิตวอลเล็ตเท่านั้น — เซสชันจบไปแล้ว เงินถูกปล่อยให้ครูแล้ว)
@@ -35,18 +34,29 @@ export default async function AdminDisputesPage({
 }: {
   searchParams: Promise<{ status?: string; error?: string; refunded?: string }>;
 }) {
-  const db = getServerDb();
-  if (!db) return redirect('/login');
   const session = await requireSessionUser();
-
-  // Admin guard
-  const callerDoc = await db.collection(COLLECTIONS.USERS).doc(session.uid).get();
-  if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
-    redirect('/dashboard');
-  }
-
   const params = await searchParams;
   const showResolved = params.status === 'resolved';
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (session.role !== 'admin') redirect('/dashboard');
+    const items = await listD1Disputes(d1 as never, showResolved ? 'resolved' : 'open');
+    return (
+      <main className="mx-auto max-w-3xl space-y-5 px-5 py-10">
+        <h1 className="text-2xl font-bold text-slate-900">ข้อพิพาทการจอง</h1>
+        <p className="text-sm text-slate-600">ตรวจสอบเหตุผลและตัดสินการคืนเงินจาก D1</p>
+        <D1DisputeList initialItems={items} />
+      </main>
+    );
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const { DashboardLayout, EmptyState } = await import('@/components/layout/dashboard');
+  const { resolveBookingDispute } = await import('@/lib/booking-actions');
+  const db = getServerDb();
+  if (!db) return redirect('/login');
+  const callerDoc = await db.collection(COLLECTIONS.USERS).doc(session.uid).get();
+  if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') redirect('/dashboard');
 
   // single-field query — ไม่ต้องมี composite index
   const snap = showResolved

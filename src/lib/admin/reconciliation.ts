@@ -7,7 +7,7 @@ export type ReconciliationPaymentStatus =
   | 'cancelled'
   | 'refunded';
 
-export type ReconciliationEscrowStatus = 'not_paid' | 'pending' | 'released';
+export type ReconciliationEscrowStatus = 'not_paid' | 'pending' | 'released' | 'refunded';
 export type ReconciliationAttendanceStatus = 'not_recorded' | 'pending' | 'present' | 'absent' | 'late' | 'excused';
 export type ReconciliationPayoutStatus = 'none' | 'requested' | 'processing' | 'paid' | 'rejected';
 
@@ -22,6 +22,11 @@ export interface ReconciliationBooking {
   endTime: string;
   status: string;
   totalPrice: number;
+  isPackageCredit?: boolean;
+  packageCreditAmount?: number;
+  packageCreditNetAmount?: number;
+  creditReleased?: boolean;
+  creditRefunded?: boolean;
 }
 
 export interface ReconciliationPayment {
@@ -35,6 +40,11 @@ export interface ReconciliationPayment {
   createdAtMillis?: number;
   payoutAmount?: number;
   taxWithheldAtMillis?: number;
+  /** มี trail การคืนเงิน (adminCancelRefund / disputeRefund / refundDestination) */
+  refundTrail?: boolean;
+  /** เหตุผลการคืนเงินจาก trail — แสดงบนหน้ากระทยอด */
+  refundNote?: string;
+  isPackageCredit?: boolean;
 }
 
 export interface ReconciliationAttendance {
@@ -46,6 +56,7 @@ export interface ReconciliationAttendance {
 }
 
 export interface ReconciliationPayout {
+  paymentProvider?: string;
   id: string;
   teacherId: string;
   status: string;
@@ -69,9 +80,13 @@ export interface ReconciliationRow {
   paymentMethod: string | null;
   paidAtMillis: number | null;
   paymentAmount: number;
+  isPackageCredit?: boolean;
   attendanceStatus: ReconciliationAttendanceStatus;
   escrowStatus: ReconciliationEscrowStatus;
+  /** เหตุผลการคืนเงิน (เฉพาะ escrowStatus='refunded') */
+  refundReason?: string | null;
   latestTeacherPayoutStatus: ReconciliationPayoutStatus;
+  latestTeacherPayoutProvider?: string;
 }
 
 export interface ReconciliationSummary {
@@ -81,6 +96,7 @@ export interface ReconciliationSummary {
   unpaid: number;
   escrowPending: number;
   escrowReleased: number;
+  escrowRefunded: number;
 }
 
 function latestBy<T extends { createdAtMillis?: number }>(items: T[]): T | null {
@@ -112,8 +128,14 @@ function normalizePayoutStatus(value: string | undefined): ReconciliationPayoutS
 }
 
 function getEscrowStatus(payment: ReconciliationPayment | null): ReconciliationEscrowStatus {
-  if (!payment || payment.status !== 'paid') return 'not_paid';
+  if (!payment) return 'not_paid';
+  // ครูได้รับเงินมาก่อนการคืนเงิน → คงสถานะ released ตามประวัติเงินจริง
   if (payment.payoutAmount !== undefined || payment.taxWithheldAtMillis !== undefined) return 'released';
+  if (payment.status === 'refunded') return 'refunded';
+  if (payment.status !== 'paid') return 'not_paid';
+  // คืนเงินผ่าน trail (adminCancelRefund / disputeRefund / refundDestination) —
+  // เดิมรายการเหล่านี้ถูกนับเป็น 'รอปล่อย' ทำให้ยอดค้างโห่มากเกินจริง
+  if (payment.refundTrail) return 'refunded';
   return 'pending';
 }
 
@@ -128,7 +150,20 @@ export function buildReconciliationRows(input: {
   const payoutsByTeacher = new Map<string, ReconciliationPayout>();
 
   for (const booking of input.bookings) {
-    const payment = latestBy(input.payments.filter((item) => item.bookingId === booking.id));
+    let payment = latestBy(input.payments.filter((item) => item.bookingId === booking.id));
+    if (!payment && booking.isPackageCredit) {
+      payment = {
+        id: '',
+        bookingId: booking.id,
+        status: 'paid',
+        method: 'package_credit',
+        amount: Number(booking.packageCreditAmount) || 0,
+        payoutAmount: booking.creditReleased ? Number(booking.packageCreditNetAmount) || 0 : undefined,
+        refundTrail: booking.creditRefunded,
+        refundNote: booking.creditRefunded ? 'คืนเครดิตแพ็กเกจแล้ว' : undefined,
+        isPackageCredit: true,
+      };
+    }
     if (payment) paymentsByBooking.set(booking.id, payment);
 
     const attendance = latestBy(input.attendance.filter((item) => item.bookingId === booking.id));
@@ -143,6 +178,7 @@ export function buildReconciliationRows(input: {
     const attendance = attendanceByBooking.get(booking.id) || null;
     const payout = payoutsByTeacher.get(booking.teacherId) || null;
     const paymentStatus = normalizePaymentStatus(payment?.status);
+    const escrowStatus = getEscrowStatus(payment);
 
     return {
       bookingId: booking.id,
@@ -160,9 +196,12 @@ export function buildReconciliationRows(input: {
       paymentMethod: payment?.method || null,
       paidAtMillis: payment?.paidAtMillis || null,
       paymentAmount: Number(payment?.amount ?? booking.totalPrice) || 0,
+      ...(payment?.isPackageCredit ? { isPackageCredit: true } : {}),
       attendanceStatus: normalizeAttendanceStatus(attendance?.status),
-      escrowStatus: getEscrowStatus(payment),
+      escrowStatus: escrowStatus,
+      refundReason: escrowStatus === 'refunded' ? (payment?.refundNote || null) : null,
       latestTeacherPayoutStatus: normalizePayoutStatus(payout?.status),
+      latestTeacherPayoutProvider: payout?.paymentProvider,
     } satisfies ReconciliationRow;
   });
 }
@@ -175,5 +214,6 @@ export function summarizeReconciliationRows(rows: ReconciliationRow[]): Reconcil
     unpaid: rows.filter((row) => row.paymentStatus === 'missing' || row.paymentStatus === 'pending').length,
     escrowPending: rows.filter((row) => row.escrowStatus === 'pending').length,
     escrowReleased: rows.filter((row) => row.escrowStatus === 'released').length,
+    escrowRefunded: rows.filter((row) => row.escrowStatus === 'refunded').length,
   };
 }

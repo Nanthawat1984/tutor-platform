@@ -26,7 +26,8 @@ export function AnnouncementsCard({
       <SectionCard title={title}>
         <div className="space-y-3">
         {announcements.map((a: any) => {
-          const date = a.publishedAt?.toDate?.() || a.createdAt?.toDate?.() || null;
+          const rawDate = a.publishedAt ?? a.createdAt;
+          const date = typeof rawDate === 'number' ? new Date(rawDate) : rawDate?.toDate?.() || null;
           return (
             <div
               key={a.id}

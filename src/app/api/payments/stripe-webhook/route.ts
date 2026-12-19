@@ -1,23 +1,49 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
-import { getServerDb } from '@/lib/firebase/server';
-import { COLLECTIONS } from '@/types/firestore';
-import { markPaymentExpired, markPaymentFailed, markPaymentPaid, refundPayment } from '@/lib/payments/process';
-import { constructStripeWebhookEvent } from '@/lib/payments/stripe';
+import { constructStripeWebhookEventAsync } from '@/lib/payments/stripe';
 import { logEvent } from '@/lib/log';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { processD1StripeEvent } from '@/lib/payments/d1-stripe-webhook';
+import type { D1BookingDatabase } from '@/lib/bookings/d1-booking-payment';
+import {assertWebhookEnvironment} from '@/lib/payments/financial-environment';
 
 export async function POST(request: NextRequest) {
-  const db = getServerDb();
-  if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
-
   const rawBody = await request.text();
   let event;
   try {
-    event = constructStripeWebhookEvent(rawBody, request.headers.get('stripe-signature'));
+    event = await constructStripeWebhookEventAsync(rawBody, request.headers.get('stripe-signature'));
   } catch {
     logEvent('warn', 'stripe_webhook_invalid_signature');
     return NextResponse.json({ error: 'invalid_signature' }, { status: 400 });
   }
+  const d1 = getSessionDatabase();
+  if (d1) {
+    try {
+      await assertWebhookEnvironment(d1,event.livemode);
+      const result = await processD1StripeEvent(d1 as unknown as D1BookingDatabase, event as unknown as {
+        id: string;
+        type: string;
+        data?: { object?: Record<string, unknown> };
+      });
+      return NextResponse.json({ received: true, ...result });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'stripe_environment_mismatch') {
+        logEvent('warn', 'stripe_webhook_environment_mismatch', {
+          eventType: event.type,
+          livemode: typeof event.livemode === 'boolean' ? event.livemode : null,
+        });
+        return NextResponse.json({ error: 'environment_mismatch' }, { status: 400 });
+      }
+      logEvent('error', 'stripe_webhook_processing_failed', { eventType: event.type });
+      return NextResponse.json({ error: 'processing_failed' }, { status: 500 });
+    }
+  }
+
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { FieldValue } = await import('firebase-admin/firestore');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const { markPaymentExpired, markPaymentFailed, markPaymentPaid, refundPayment } = await import('@/lib/payments/process');
+  const db = getServerDb();
+  if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 
   const eventRef = db.collection(COLLECTIONS.STRIPE_EVENTS).doc(event.id);
   try {
@@ -83,13 +109,13 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function findPaymentId(db: Firestore, data: Record<string, any>): Promise<string | null> {
+async function findPaymentId(db: import('firebase-admin/firestore').Firestore, data: Record<string, any>): Promise<string | null> {
   const metadataPaymentId = typeof data.metadata?.payment_id === 'string' ? data.metadata.payment_id : null;
   if (metadataPaymentId) return metadataPaymentId;
 
   const providerRef = typeof data.id === 'string' ? data.id : null;
   if (!providerRef) return null;
-  const snap = await db.collection(COLLECTIONS.PAYMENTS)
+  const snap = await db.collection('payments')
     .where('providerRef', '==', providerRef)
     .limit(1)
     .get();

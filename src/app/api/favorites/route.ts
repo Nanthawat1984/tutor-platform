@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getServerDb } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { COLLECTIONS } from '@/types/firestore';
-import { FieldValue } from 'firebase-admin/firestore';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { listD1ParentFavorites, setD1ParentFavorite } from '@/lib/catalog/d1-favorites';
 import { checkRateLimit, sweepRateLimitBuckets } from '@/lib/rate-limit';
 import { logEvent } from '@/lib/log';
 
@@ -20,21 +19,31 @@ function favoriteId(parentId: string, teacherId: string) {
 async function requireParent() {
   const session = await getSessionUser();
   if (!session) return { error: NextResponse.json({ error: 'unauthorized' }, { status: 401 }) };
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (session.role !== 'parent') return { error: NextResponse.json({ error: 'parents_only' }, { status: 403 }) };
+    return { session, d1 };
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
   const db = getServerDb();
   if (!db) return { error: NextResponse.json({ error: 'server_not_configured' }, { status: 500 }) };
   const callerSnap = await db.collection(COLLECTIONS.USERS).doc(session.uid).get();
   if (!callerSnap.exists || callerSnap.data()?.role !== 'parent') {
     return { error: NextResponse.json({ error: 'parents_only' }, { status: 403 }) };
   }
-  return { session, db };
+  return { session, db, COLLECTIONS };
 }
 
 export async function GET() {
   const auth = await requireParent();
   if ('error' in auth) return auth.error;
+  if ('d1' in auth && auth.d1) {
+    return NextResponse.json({ ok: true, items: await listD1ParentFavorites(auth.d1, auth.session.uid) });
+  }
   const { session, db } = auth;
 
-  const snap = await db.collection(COLLECTIONS.PARENT_FAVORITES)
+  const snap = await db.collection(auth.COLLECTIONS.PARENT_FAVORITES)
     .where('parentId', '==', session.uid)
     .limit(100)
     .get();
@@ -55,7 +64,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const auth = await requireParent();
   if ('error' in auth) return auth.error;
-  const { session, db } = auth;
+  const { session } = auth;
 
   // 60 ครั้ง / 10 นาที ต่อผู้ใช้ — กันยิงรัวสร้าง/ลบรายการ (fail-open ถ้า limiter พัง)
   sweepRateLimitBuckets();
@@ -72,6 +81,21 @@ export async function POST(request: Request) {
   const favorite = body.favorite !== false;
   if (!teacherId) return NextResponse.json({ error: 'invalid_input' }, { status: 400 });
   if (teacherId === session.uid) return NextResponse.json({ error: 'invalid_input' }, { status: 400 });
+
+  if ('d1' in auth && auth.d1) {
+    if (request.headers.get('Origin') !== new URL(request.url).origin) {
+      return NextResponse.json({ error: 'origin_required' }, { status: 403 });
+    }
+    const result = await setD1ParentFavorite(auth.d1, { parentId: session.uid, teacherId, favorite });
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.error === 'teacher_not_found' ? 404 : 403 });
+    }
+    if (favorite) logEvent('info', 'parent_favorite_added', { uid: session.uid, teacherId });
+    return NextResponse.json(result);
+  }
+
+  const { db, COLLECTIONS } = auth;
+  const { FieldValue } = await import('firebase-admin/firestore');
 
   const teacherSnap = await db.collection(COLLECTIONS.USERS).doc(teacherId).get();
   if (!teacherSnap.exists || teacherSnap.data()?.role !== 'teacher') {

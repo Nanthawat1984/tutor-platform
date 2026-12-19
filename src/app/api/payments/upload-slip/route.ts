@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerDb, getServerStorage } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { COLLECTIONS } from '@/types/firestore';
 import { checkRateLimit, sweepRateLimitBuckets } from '@/lib/rate-limit';
 import { logEvent } from '@/lib/log';
+import { getPrivateFiles, getSessionDatabase } from '@/lib/auth/session-db';
+import { uploadD1PaymentSlip } from '@/lib/payments/d1-payment-review';
 
 export const runtime = 'nodejs';
 
@@ -17,6 +17,23 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (request.headers.get('Origin') !== request.nextUrl.origin) {
+      return NextResponse.json({ error: 'origin_required' }, { status: 403 });
+    }
+    const form = await request.formData().catch(() => null);
+    const bookingId = String(form?.get('bookingId') || '');
+    const file = form?.get('file');
+    if (!bookingId || !(file instanceof File)) {
+      return NextResponse.json({ error: 'missing_file' }, { status: 400 });
+    }
+    const files = getPrivateFiles();
+    if (!files) return NextResponse.json({ error: 'server_not_configured' }, { status: 503 });
+    const result = await uploadD1PaymentSlip(d1, files, session, bookingId, file);
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ ok: true, path: result.path, url: null }, { status: 201 });
+  }
 
   // 10 uploads / 10 min per parent — กันยิงรัว/สแปมไฟล์ (fail-open ถ้า limiter พัง)
   sweepRateLimitBuckets();
@@ -29,6 +46,8 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  const { getServerDb, getServerStorage } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
   const db = getServerDb();
   const storage = getServerStorage();
   if (!db || !storage) {

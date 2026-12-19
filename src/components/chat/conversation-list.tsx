@@ -37,15 +37,17 @@ function toSummary(doc: any, viewerUid: string): ConversationSummary {
 export default function ConversationList({
   initial,
   viewerUid,
+  dataSource = 'firebase',
 }: {
   initial: ConversationSummary[];
   viewerUid: string;
+  dataSource?: 'firebase' | 'd1';
 }) {
   const { ready } = useAuthReady();
   const [live, setLive] = useState<ConversationSummary[] | null>(null);
 
   useEffect(() => {
-    if (!ready) return;
+    if (dataSource === 'd1' || !ready) return;
     const db = getFirebaseDb();
     const q = query(
       collection(db, CONVERSATIONS_COLLECTION),
@@ -60,7 +62,7 @@ export default function ConversationList({
       },
       () => setLive(null), // ใช้ข้อมูลจากเซิร์ฟเวอร์ต่อ
     );
-  }, [ready, viewerUid]);
+  }, [dataSource, ready, viewerUid]);
 
   const items = useMemo(() => live ?? initial, [live, initial]);
 

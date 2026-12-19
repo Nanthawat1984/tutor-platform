@@ -1,5 +1,4 @@
 import { redirect } from 'next/navigation';
-import { COLLECTIONS } from '@/types/firestore';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,8 +6,9 @@ import { Table, TableCell, TableRow } from '@/components/ui/table';
 import { Input, Select } from '@/components/ui/input';
 import { DashboardLayout, EmptyState, SectionCard, StatCard } from '@/components/layout/dashboard';
 import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
-import { requireAdmin } from '@/lib/auth/guards';
-import { createCoupon, setCouponActive } from '@/lib/coupons';
+import { requireSessionUser } from '@/lib/auth/session';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { createD1Coupon, listD1Coupons, setD1CouponActive } from '@/lib/d1-promotions';
 import { Tag, Ticket } from 'lucide-react';
 
 // /admin/coupons — ออกคูปองและเปิด/ปิดการใช้งาน
@@ -33,6 +33,8 @@ const CREATE_ERRORS: Record<string, string> = {
 };
 
 function millis(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
   const fn = (value as { toMillis?: () => number } | null | undefined)?.toMillis;
   return typeof fn === 'function' ? fn.call(value) : 0;
 }
@@ -47,14 +49,22 @@ export default async function AdminCouponsPage({
 }: {
   searchParams: Promise<{ filter?: string; created?: string; error?: string; toggled?: string }>;
 }) {
-  const { db } = await requireAdmin();
+  const session = await requireSessionUser();
+  const d1 = getSessionDatabase();
+  let all: any[];
+  if (d1) {
+    if (session.role !== 'admin') redirect('/dashboard');
+    all = await listD1Coupons(d1);
+  } else {
+    const { requireAdmin } = await import('@/lib/auth/guards');
+    const { db } = await requireAdmin();
+    const snap = await db.collection('coupons').limit(300).get();
+    all = snap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+  }
   const params = await searchParams;
   const filter = FILTERS.some((f) => f.value === params.filter) ? params.filter! : '';
 
-  const snap = await db.collection('coupons').limit(300).get();
-  const all = snap.docs
-    .map((doc: any) => ({ id: doc.id, ...doc.data() }))
-    .sort((a: any, b: any) => (millis(b.createdAt) - millis(a.createdAt)));
+  all.sort((a: any, b: any) => (millis(b.createdAt) - millis(a.createdAt)));
 
   const coupons = all.filter((c: any) => {
     if (filter === 'active') return c.isActive === true && !couponExpired(c);
@@ -70,9 +80,11 @@ export default async function AdminCouponsPage({
 
   async function createCouponAction(formData: FormData) {
     'use server';
-    const { db: dbRef } = await requireAdmin();
+    let createdId = '';
     try {
-      const { id } = await createCoupon(dbRef, {
+      const current = await requireSessionUser();
+      const actionD1 = getSessionDatabase();
+      const input = {
         code: String(formData.get('code') || ''),
         kind: formData.get('kind') === 'percent' ? 'percent' : 'fixed',
         value: Number(formData.get('value')),
@@ -80,21 +92,40 @@ export default async function AdminCouponsPage({
         minAmount: Number(formData.get('minAmount')) || null,
         usageLimit: Number(formData.get('usageLimit')) || null,
         validDays: Number(formData.get('validDays')) || null,
-      });
-      redirect(`/admin/coupons?created=${encodeURIComponent(id)}`);
+      } as const;
+      if (actionD1) {
+        if (current.role !== 'admin') redirect('/dashboard');
+        createdId = (await createD1Coupon(actionD1, input)).id;
+      } else {
+        const { requireAdmin } = await import('@/lib/auth/guards');
+        const { createCoupon } = await import('@/lib/coupons');
+        const { db: dbRef } = await requireAdmin();
+        createdId = (await createCoupon(dbRef, input)).id;
+      }
     } catch (error) {
       const code = error instanceof Error ? error.message : 'create_failed';
       redirect(`/admin/coupons?error=${encodeURIComponent(code === 'code_taken' || code.startsWith('invalid_') ? code : 'create_failed')}`);
     }
+    redirect(`/admin/coupons?created=${encodeURIComponent(createdId)}`);
   }
 
   async function toggleCouponAction(formData: FormData) {
     'use server';
-    const { db: dbRef } = await requireAdmin();
+    const current = await requireSessionUser();
+    const actionD1 = getSessionDatabase();
     const couponId = String(formData.get('couponId') || '');
     const nextActive = String(formData.get('nextActive') || '') === 'true';
     if (!couponId) return;
-    await setCouponActive(dbRef, couponId, nextActive);
+    if (actionD1) {
+      if (current.role !== 'admin') redirect('/dashboard');
+      const updated = await setD1CouponActive(actionD1, couponId, nextActive);
+      if (!updated.ok) redirect('/admin/coupons?error=create_failed');
+    } else {
+      const { requireAdmin } = await import('@/lib/auth/guards');
+      const { setCouponActive } = await import('@/lib/coupons');
+      const { db: dbRef } = await requireAdmin();
+      await setCouponActive(dbRef, couponId, nextActive);
+    }
     redirect(`/admin/coupons?filter=${encodeURIComponent(filter)}&toggled=1`);
   }
 

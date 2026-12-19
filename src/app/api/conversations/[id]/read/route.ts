@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getServerDb } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { conversationRef, requireParty } from '@/lib/chat/conversations';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { markD1ConversationRead } from '@/lib/chat/d1';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -12,6 +12,13 @@ interface RouteContext {
 export async function POST(_request: Request, { params }: RouteContext) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    const result = await markD1ConversationRead(d1, (await params).id, session.uid);
+    return result.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { conversationRef, requireParty } = await import('@/lib/chat/conversations');
   const db = getServerDb();
   if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 

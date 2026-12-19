@@ -1,6 +1,8 @@
-import Link from 'next/link';
 import { Suspense } from 'react';
 import { LoginForm } from '@/components/auth/login-form';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { D1PasswordLogin } from '@/components/auth/d1-password-login';
+import { D1LineLogin } from '@/components/auth/d1-line-login';
 import { BookOpen, CheckCircle2, GraduationCap, Star, Users } from 'lucide-react';
 
 // force-dynamic — กันหน้า login ค้างที่ fallback "Loading..."
@@ -18,7 +20,22 @@ function LoginFormWrapper() {
   return <LoginForm />;
 }
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>;
+}) {
+  const usingD1 = Boolean(getSessionDatabase());
+  let googleEnabled = false;
+  let liffId = '';
+  if (usingD1) {
+    const { env } = await import('cloudflare:workers');
+    liffId = env.LINE_LIFF_ID?.trim() || '';
+    googleEnabled = Boolean(
+      env.GOOGLE_OAUTH_CLIENT_ID?.trim() && env.GOOGLE_OAUTH_CLIENT_SECRET?.trim(),
+    );
+  }
+  const googleStatus = usingD1 ? (await searchParams).google : undefined;
   return (
     <div className="flex min-h-screen">
       {/* ── LEFT PANEL: Brand ── */}
@@ -111,9 +128,38 @@ export default function LoginPage() {
             <p className="mt-2 text-slate-500">ยินดีต้อนรับกลับ</p>
           </div>
 
-          <Suspense fallback={<div className="flex h-64 items-center justify-center">Loading...</div>}>
-            <LoginFormWrapper />
-          </Suspense>
+          {usingD1 ? (
+            <>
+              <D1PasswordLogin />
+              {liffId && <D1LineLogin liffId={liffId} />}
+              {googleStatus && (
+                <p role="alert" className="mb-4 text-sm text-rose-700">
+                  {googleStatus === 'unlinked'
+                    ? 'บัญชี Google นี้ยังไม่ได้เชื่อมกับ TutorFinder'
+                    : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง'}
+                </p>
+              )}
+              {googleEnabled ? (
+                <>
+                  <div className="my-3 text-center text-xs text-slate-400">หรือ</div>
+                  <a
+                    href="/api/auth/google"
+                    className="inline-flex w-full justify-center rounded-xl bg-pink-600 px-4 py-3 font-semibold text-white hover:bg-pink-700"
+                  >
+                    เข้าสู่ระบบด้วย Google
+                  </a>
+                </>
+              ) : (
+                <p className="mt-3 text-center text-xs text-slate-500">
+                  Google ยังไม่พร้อมใช้งาน ตอนนี้เข้าสู่ระบบหรือสมัครด้วยอีเมลและรหัสผ่านได้
+                </p>
+              )}
+            </>
+          ) : (
+            <Suspense fallback={<div className="flex h-64 items-center justify-center">Loading...</div>}>
+              <LoginFormWrapper />
+            </Suspense>
+          )}
 
           <div className="mt-6 flex flex-col gap-2">
             {['ไม่มีค่าธรรมเนียม', 'ข้อมูลปลอดภัย 100%', 'ครูผ่านการตรวจสอบ'].map((t) => (

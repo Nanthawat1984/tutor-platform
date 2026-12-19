@@ -33,6 +33,7 @@ interface InitiateResult {
   gross?: number;
   discount?: number;
   walletApplied?: number;
+  amountDue?: number;
   couponCode?: string | null;
   paidByCredit?: boolean;
   checkoutUrl?: string | null;
@@ -191,7 +192,7 @@ export function PaymentFlow({
         setError(json.message || json.error || 'อัปโหลดสลิปไม่สำเร็จ');
         return;
       }
-      setSlipURL(json.url);
+      setSlipURL(json.url || (json.path ? 'uploaded' : null));
       setSlipPath(json.path || null);
     } catch {
       setError('อัปโหลดสลิปไม่สำเร็จ กรุณาลองใหม่');
@@ -216,6 +217,10 @@ export function PaymentFlow({
       const json = await res.json();
       if (!res.ok) {
         setError(json.message || json.error || 'การชำระเงินไม่สำเร็จ');
+        return;
+      }
+      if ((json as { awaitingReview?: boolean }).awaitingReview) {
+        setError('ส่งสลิปแล้ว รายการกำลังรอ Admin ตรวจสอบ');
         return;
       }
       router.push(`/bookings/${bookingId}/payment/success?paymentId=${data.paymentId}`);
@@ -353,7 +358,7 @@ export function PaymentFlow({
               {isMock && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
                   <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                  <p><span className="font-bold">โหมดทดสอบ (Mock Gateway)</span> — ไม่มีการหักเงินจริง</p>
+                  <p><span className="font-bold">โหมดทดสอบ (Mock Gateway)</span> — ไม่มีการหักเงินจริงจากช่องทางชำระ; เครดิต wallet จะถูกใช้ตามยอดที่สรุปเมื่อยืนยัน</p>
                 </div>
               )}
 
@@ -361,7 +366,7 @@ export function PaymentFlow({
                 <div className="flex flex-col items-center rounded-2xl border-2 border-pink-100 bg-white/85 p-6 shadow-card">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={data.qrDataUrl} alt="Mock PromptPay QR" className="h-56 w-56 rounded-xl border border-slate-200" />
-                  <p className="mt-4 text-sm font-bold text-slate-800">QR ทดสอบ {formatCurrency(amount)}</p>
+                  <p className="mt-4 text-sm font-bold text-slate-800">QR ทดสอบ {formatCurrency(data.amountDue ?? Math.max(0, amount - (data.discount || 0) - (data.walletApplied || 0)))}</p>
                   <p className="mt-1 text-xs text-slate-500">พร้อมเพย์: {data.promptpay?.number} • {data.promptpay?.owner}</p>
                 </div>
               )}
@@ -380,12 +385,12 @@ export function PaymentFlow({
                   </div>
                   <div className="rounded-2xl border-2 border-dashed border-pink-200 bg-pink-50/40 p-5 text-center">
                     <input type="file" accept="image/*" id="slip-upload" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadSlip(file); }} />
-                    {slipURL ? (
+                    {slipPath ? (
                       <div className="flex flex-col items-center gap-2">
                         <CheckCircle2 className="h-8 w-8 text-emerald-500" />
                         <p className="text-sm font-bold text-emerald-700">อัปโหลดสลิปแล้ว</p>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={slipURL} alt="สลิปโอนเงิน" className="mt-1 max-h-40 rounded-xl border border-slate-200" />
+                        {slipURL && slipURL !== 'uploaded' && <img src={slipURL} alt="สลิปโอนเงิน" className="mt-1 max-h-40 rounded-xl border border-slate-200" />}
                         <label htmlFor="slip-upload" className="cursor-pointer text-xs font-bold text-pink-600 hover:underline">เปลี่ยนสลิป</label>
                       </div>
                     ) : (
@@ -408,7 +413,7 @@ export function PaymentFlow({
               <Button
                 onClick={confirmPayment}
                 isLoading={processing}
-                disabled={method.id === 'bank_transfer' && !slipURL}
+                disabled={method.id === 'bank_transfer' && !slipPath}
                 size="lg"
                 className="w-full"
               >

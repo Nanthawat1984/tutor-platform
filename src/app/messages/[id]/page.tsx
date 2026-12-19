@@ -1,23 +1,41 @@
 import { notFound, redirect } from 'next/navigation';
-import { getServerDb } from '@/lib/firebase/server';
-import { requireRole } from '@/lib/auth/guards';
 import { PARENT_NAV_ITEMS, TEACHER_NAV_ITEMS } from '@/components/layout/nav';
 import { DashboardLayout } from '@/components/layout/dashboard';
 import ChatThread from '@/components/chat/chat-thread';
-import { getConversation, messagesRef, otherParty } from '@/lib/chat/conversations';
-import { toChatMessage } from '@/lib/chat/serialize';
 import type { ChatRole } from '@/types/chat';
+import { requireSessionUser } from '@/lib/auth/session';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getD1Conversation, listD1Messages } from '@/lib/chat/d1';
+import D1ChatThread from '@/components/chat/d1-chat-thread';
 
 export default async function ConversationPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
+  const d1 = getSessionDatabase();
+  if (d1) {
+    const session = await requireSessionUser();
+    if (session.role !== 'teacher' && session.role !== 'parent') redirect('/dashboard');
+    const conversation = await getD1Conversation(d1, id, session.uid);
+    if (!conversation) return notFound();
+    const initialMessages = await listD1Messages(d1, id, session.uid, undefined, 200) || [];
+    const teacherSide = conversation.teacherId === session.uid;
+    const otherName = teacherSide ? conversation.parentName : conversation.teacherName;
+    const otherPhotoURL = teacherSide ? conversation.parentPhotoURL : conversation.teacherPhotoURL;
+    const otherRole = teacherSide ? 'parent' : 'teacher';
+    const bookingHref = conversation.bookingId && session.role === 'parent' ? `/bookings/${conversation.bookingId}` : null;
+    return <DashboardLayout title="ข้อความ" navItems={session.role === 'teacher' ? TEACHER_NAV_ITEMS : PARENT_NAV_ITEMS} role={session.role} userName={session.displayName || (session.role === 'teacher' ? 'คุณครู' : 'ผู้ปกครอง')}><div className="mx-auto max-w-3xl"><D1ChatThread conversationId={id} viewerUid={session.uid} viewerRole={session.role as ChatRole} otherName={otherName} otherPhotoURL={otherPhotoURL} otherRole={otherRole} contextLabel={conversation.contextLabel} backHref="/messages" bookingHref={bookingHref} initialMessages={initialMessages} /></div></DashboardLayout>;
+  }
+
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { requireRole } = await import('@/lib/auth/guards');
+  const { getConversation, messagesRef, otherParty } = await import('@/lib/chat/conversations');
+  const { toChatMessage } = await import('@/lib/chat/serialize');
   const db = getServerDb();
   if (!db) return redirect('/login');
   const { session, role } = await requireRole(['teacher', 'parent']);
-
-  const { id } = await params;
   const conversation = await getConversation(db, id);
   if (!conversation) return notFound();
   // เข้าห้องคนอื่นไม่ได้ — ไม่บอกว่ามีห้องนี้อยู่จริงหรือไม่

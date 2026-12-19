@@ -16,6 +16,7 @@ interface PurchasePanelProps {
   students: { id: string; name: string }[];
   paymentId?: string;
   cancelled?: boolean;
+  testMode?: boolean;
 }
 
 interface PurchaseResult {
@@ -27,6 +28,7 @@ interface PurchaseResult {
   qrDataUrl?: string | null;
   bankDetails?: { bankName: string; accountName: string; accountNumber: string; ref: string } | null;
   paidByCredit?: boolean;
+  awaitingReview?: boolean;
   error?: string;
 }
 
@@ -41,6 +43,8 @@ const ERROR_LABELS: Record<string, string> = {
   package_inactive: 'แพ็กเกจนี้ปิดขายแล้ว',
   forbidden: 'ไม่มีสิทธิ์ใช้งาน',
   already_owned: 'คุณมีแพ็กเกจนี้ที่ยังใช้ได้อยู่แล้ว',
+  idempotency_conflict: 'คำขอซื้อซ้ำมีข้อมูลไม่ตรงกัน กรุณาเริ่มรายการใหม่',
+  purchase_failed: 'สร้างรายการแพ็กเกจไม่สำเร็จ ลองใหม่อีกครั้ง',
   coupon_invalid: 'คูปองไม่ถูกต้องหรือหมดอายุ',
   gateway_error: 'ช่องทางชำระเงินขัดข้อง ลองใหม่อีกครั้ง',
 };
@@ -73,10 +77,11 @@ export function PurchasePanel({
   students,
   paymentId: initialPaymentId,
   cancelled,
+  testMode = false,
 }: PurchasePanelProps) {
   const router = useRouter();
   const [studentId, setStudentId] = useState(students[0]?.id || '');
-  const [method, setMethod] = useState('stripe_checkout');
+  const [method, setMethod] = useState(testMode ? 'promptpay' : 'stripe_checkout');
   const [couponCode, setCouponCode] = useState('');
   const [useWallet, setUseWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +91,7 @@ export function PurchasePanel({
   const [slipUploading, setSlipUploading] = useState(false);
   const [slipDone, setSlipDone] = useState(false);
   const slipInputRef = useRef<HTMLInputElement>(null);
+  const idempotencyKeyRef = useRef<{ studentId: string; key: string } | null>(null);
 
   // เคสกลับมาจาก Stripe แบบ cancelled=1
   useEffect(() => {
@@ -98,6 +104,9 @@ export function PurchasePanel({
     setSubmitting(true);
     setError(null);
     try {
+      if (!idempotencyKeyRef.current || idempotencyKeyRef.current.studentId !== studentId) {
+        idempotencyKeyRef.current = { studentId, key: crypto.randomUUID() };
+      }
       const res = await fetch('/api/packages/purchase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -107,6 +116,7 @@ export function PurchasePanel({
           method,
           couponCode: couponCode || undefined,
           useWallet,
+          idempotencyKey: idempotencyKeyRef.current.key,
         }),
       });
       const data: PurchaseResult = await res.json().catch(() => ({ ok: false }));
@@ -120,6 +130,7 @@ export function PurchasePanel({
         return;
       }
       setResult(data);
+      if (data.awaitingReview) setSlipDone(true);
       if (data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
@@ -242,32 +253,40 @@ export function PurchasePanel({
             onChange={(e) => setStudentId(e.target.value)}
             options={students.map((s) => ({ value: s.id, label: s.name }))}
           />
-          <Select
-            label="ช่องทางชำระเงิน"
-            value={method}
-            onChange={(e) => setMethod(e.target.value)}
-            options={METHOD_OPTIONS}
-          />
-          <label className="block">
-            <span className="mb-1 block text-sm font-bold text-slate-700">คูปอง (ถ้ามี)</span>
-            <input
-              type="text"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-              placeholder="เช่น WELCOME10"
-              maxLength={32}
-              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm uppercase"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-            <input
-              type="checkbox"
-              checked={useWallet}
-              onChange={(e) => setUseWallet(e.target.checked)}
-              className="h-4 w-4 accent-pink-600"
-            />
-            <Wallet className="h-4 w-4 text-pink-600" /> ใช้เครดิต wallet ร่วมจ่าย
-          </label>
+          {testMode ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+              โหมดทดสอบ — จะไม่หักเงินจริงและเปิดเครดิตสำหรับทดสอบทันที
+            </p>
+          ) : (
+            <>
+              <Select
+                label="ช่องทางชำระเงิน"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+                options={METHOD_OPTIONS}
+              />
+              <label className="block">
+                <span className="mb-1 block text-sm font-bold text-slate-700">คูปอง (ถ้ามี)</span>
+                <input
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="เช่น WELCOME10"
+                  maxLength={32}
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm uppercase"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={useWallet}
+                  onChange={(e) => setUseWallet(e.target.checked)}
+                  className="h-4 w-4 accent-pink-600"
+                />
+                <Wallet className="h-4 w-4 text-pink-600" /> ใช้เครดิต wallet ร่วมจ่าย
+              </label>
+            </>
+          )}
         </div>
       )}
 
@@ -280,7 +299,7 @@ export function PurchasePanel({
         isLoading={submitting}
       >
         <QrCode className="mr-1.5 h-4 w-4" />
-        ดำเนินการชำระเงิน
+        {testMode ? 'สร้างแพ็กเกจทดสอบ' : 'ดำเนินการชำระเงิน'}
       </Button>
       <p className="mt-2 text-center text-xs text-slate-400">
         ซื้อแล้วใช้เครดิตจองเรียนได้ทันที โดยไม่ต้องชำระต่อครั้ง

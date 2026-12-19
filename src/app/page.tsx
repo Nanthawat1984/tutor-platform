@@ -13,11 +13,16 @@ import {
   Users,
 } from 'lucide-react';
 import MobileMenu from '@/components/landing/mobile-menu';
-import { getServerDb } from '@/lib/firebase/server';
-import { COLLECTIONS } from '@/types/firestore';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getD1PublicStats } from '@/lib/catalog/public-stats';
 
 async function getPublicStats() {
   try {
+    const d1 = getSessionDatabase();
+    if (d1) return await getD1PublicStats(d1);
+
+    const { getServerDb } = await import('@/lib/firebase/server');
+    const { COLLECTIONS } = await import('@/types/firestore');
     const db = getServerDb();
     if (!db) return null;
     const [teachersSnap, subjectsSnap, reviewsSnap] = await Promise.all([

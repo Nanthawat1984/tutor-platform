@@ -17,6 +17,7 @@ interface PackagePaymentPanelProps {
   purchaseId: string;
   purchaseStatus: string;
   courseId: string;
+  studentId?: string;
   courseDurationMinutes: number;
   sessionsRemaining: number;
 }
@@ -35,6 +36,7 @@ function formatSlotDay(date: string): string {
 export function PackagePaymentPanel({
   purchaseId,
   purchaseStatus,
+  studentId,
   courseDurationMinutes,
   sessionsRemaining,
 }: PackagePaymentPanelProps) {
@@ -94,7 +96,7 @@ export function PackagePaymentPanel({
       const res = await fetch('/api/packages/credits', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ purchaseId, slot: selectedSlot }),
+        body: JSON.stringify({ purchaseId, slot: selectedSlot, studentId }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
@@ -104,6 +106,7 @@ export function PackagePaymentPanel({
       setBookError(
         data.error === 'booking_conflict' ? 'ช่วงเวลานี้ถูกจองไปแล้ว กรุณาเลือกเวลาใหม่'
           : data.error === 'insufficient_credit' ? 'เครดิตไม่พอ'
+          : data.error === 'student_mismatch' ? 'แพ็กเกจนี้ผูกกับนักเรียนคนอื่น'
           : data.error === 'slot_unavailable' ? 'ช่วงเวลาไม่ว่าง กรุณาเลือกใหม่'
           : 'จองไม่สำเร็จ ลองใหม่อีกครั้ง',
       );

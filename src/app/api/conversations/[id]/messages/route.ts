@@ -1,32 +1,10 @@
 import { NextResponse } from 'next/server';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { getServerDb } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { COLLECTIONS } from '@/types/firestore';
-import {
-  CHAT_AUDIO_EXTENSIONS,
-  CHAT_AUDIO_MAX_BYTES,
-  CHAT_AUDIO_MAX_SECONDS,
-  CHAT_AUDIO_RATE,
-  CHAT_HISTORY_PAGE,
-  CHAT_LIVE_WINDOW,
-  CHAT_MAX_LENGTH,
-  CHAT_PEAKS_COUNT,
-  CHAT_TEXT_RATE,
-  audioPathFor,
-  type ChatAudioExtension,
-  type ChatMessageType,
-  type ChatRole,
-} from '@/types/chat';
-import {
-  conversationRef,
-  messagesRef,
-  otherParty,
-  requireParty,
-} from '@/lib/chat/conversations';
-import { toChatMessage } from '@/lib/chat/serialize';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { CHAT_AUDIO_EXTENSIONS, CHAT_AUDIO_MAX_BYTES, CHAT_AUDIO_MAX_SECONDS, CHAT_AUDIO_RATE, CHAT_HISTORY_PAGE, CHAT_LIVE_WINDOW, CHAT_MAX_LENGTH, CHAT_PEAKS_COUNT, CHAT_TEXT_RATE, audioPathFor, type ChatAudioExtension, type ChatMessageType, type ChatRole } from '@/types/chat';
 import { checkRateLimit, sweepRateLimitBuckets } from '@/lib/rate-limit';
 import { logEvent } from '@/lib/log';
+import { listD1Messages, sendD1TextMessage } from '@/lib/chat/d1';
 
 const CLIENT_MSG_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const STORAGE_HOSTS = ['https://firebasestorage.googleapis.com/', 'https://storage.googleapis.com/'];
@@ -46,6 +24,20 @@ function validAudioUrl(url: string, path: string): boolean {
 export async function GET(request: Request, { params }: RouteContext) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    const { id } = await params;
+    const search = new URL(request.url).searchParams;
+    const before = Number(search.get('before'));
+    const limit = Math.min(Math.max(Number(search.get('limit')) || 50, 1), 200);
+    const items = await listD1Messages(d1, id, session.uid, Number.isFinite(before) ? before : undefined, limit);
+    if (items === null) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    return NextResponse.json({ ok: true, items, hasMore: items.length === limit });
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { Timestamp } = await import('firebase-admin/firestore');
+  const { messagesRef, requireParty } = await import('@/lib/chat/conversations');
+  const { toChatMessage } = await import('@/lib/chat/serialize');
   const db = getServerDb();
   if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 
@@ -84,6 +76,21 @@ export async function GET(request: Request, { params }: RouteContext) {
 export async function POST(request: Request, { params }: RouteContext) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    const { id } = await params;
+    const body = await request.json().catch(() => ({})) as { clientMsgId?: string; type?: string; text?: string };
+    if (body.type === 'audio') return NextResponse.json({ error: 'audio_not_supported' }, { status: 400 });
+    const result = await sendD1TextMessage(d1, { conversationId: id, senderId: session.uid, clientMsgId: String(body.clientMsgId || ''), text: String(body.text || '') });
+    const message = 'message' in result ? result.message : undefined;
+    if (!result.ok || !message) return NextResponse.json({ error: result.ok ? 'send_failed' : result.error }, { status: result.ok ? 500 : result.error === 'forbidden' ? 403 : 400 });
+    return NextResponse.json({ ok: true, id: message.id, created: 'created' in result ? result.created : false, message });
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { FieldValue } = await import('firebase-admin/firestore');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const { conversationRef, messagesRef, otherParty, requireParty } = await import('@/lib/chat/conversations');
+  const { toChatMessage } = await import('@/lib/chat/serialize');
   const db = getServerDb();
   if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 

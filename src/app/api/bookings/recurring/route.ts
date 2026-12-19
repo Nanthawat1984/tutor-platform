@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getServerDb } from '@/lib/firebase/server';
 import { getSessionUser } from '@/lib/auth/session';
-import { COLLECTIONS } from '@/types/firestore';
-import { FieldValue } from 'firebase-admin/firestore';
 import { requireRole } from '@/lib/auth/guards';
 import { logEvent } from '@/lib/log';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { createD1RecurringBookings, type D1BookingDatabase } from '@/lib/bookings/d1-booking-payment';
 
 // POST /api/bookings/recurring { courseId, studentId, dates: [{date,startTime,endTime}], notes? }
 // Creates up to 8 weekly bookings in one transaction after validating every
@@ -13,6 +12,30 @@ import { logEvent } from '@/lib/log';
 export async function POST(request: Request) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const d1 = getSessionDatabase();
+  if (d1) {
+    if (session.role !== 'parent') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (request.headers.get('Origin') !== new URL(request.url).origin) {
+      return NextResponse.json({ error: 'origin_required' }, { status: 403 });
+    }
+    const body = await request.json().catch(() => ({})) as {
+      courseId?: string; studentId?: string; dates?: { date: string; startTime: string; endTime: string }[]; notes?: string;
+    };
+    const courseId = String(body.courseId || '').trim();
+    const studentId = String(body.studentId || '').trim();
+    const dates = Array.isArray(body.dates) ? body.dates.slice(0, 8) : [];
+    if (!courseId || !studentId || dates.length === 0) return NextResponse.json({ error: 'invalid_input' }, { status: 400 });
+    if (dates.some((slot) => !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(slot.date || '') || !/^[0-9]{2}:[0-9]{2}$/.test(slot.startTime || '') || !/^[0-9]{2}:[0-9]{2}$/.test(slot.endTime || ''))) {
+      return NextResponse.json({ error: 'invalid_slot' }, { status: 400 });
+    }
+    const result = await createD1RecurringBookings(d1 as unknown as D1BookingDatabase, {
+      courseId, parentId: session.uid, studentId, dates, notes: body.notes?.slice(0, 500) || null,
+    });
+    return NextResponse.json({ ok: true, ...result });
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
+  const { COLLECTIONS } = await import('@/types/firestore');
+  const { FieldValue } = await import('firebase-admin/firestore');
   const role = await requireRole(['parent']).catch(() => null);
   if (!role) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const db = getServerDb();

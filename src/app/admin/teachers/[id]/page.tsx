@@ -1,8 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { FieldValue } from 'firebase-admin/firestore';
-import { getServerAuth } from '@/lib/firebase/server';
 import { COLLECTIONS, type User, type TeacherProfile, type Course, type Payment } from '@/types/firestore';
 import { VerificationBadge, BookingStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +10,8 @@ import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
 import { ArrowLeft, BookOpen, CalendarDays, ExternalLink, FileCheck2, FileText, History, Star, Users, Wallet } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { requireAdmin } from '@/lib/auth/guards';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { D1AdminReview } from '@/components/teacher/d1-admin-review';
 import { buildTeacherReviewUpdate, canApproveTeacher, deriveAdminReviewStatus } from '@/lib/auth/teacher-verification';
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -45,9 +45,10 @@ interface TeacherDetailProps {
 }
 
 export default async function AdminTeacherDetailPage({ params, searchParams }: TeacherDetailProps) {
-  const { db } = await requireAdmin();
   const { id } = await params;
   const { error, saved } = await searchParams;
+  if (getSessionDatabase()) return <D1AdminReview teacherId={id} feedback={{ error, saved }} />;
+  const { db } = await requireAdmin();
 
   const [userSnap, teacherSnap, coursesSnap, bookingsSnap, paymentsSnap, eventsSnap] = await Promise.all([
     db.collection(COLLECTIONS.USERS).doc(id).get(),
@@ -107,6 +108,8 @@ export default async function AdminTeacherDetailPage({ params, searchParams }: T
   async function reviewTeacher(formData: FormData) {
     'use server';
     const { db: dbRef, session } = await requireAdmin();
+    const { FieldValue } = await import('firebase-admin/firestore');
+    const { getServerAuth } = await import('@/lib/firebase/server');
     const teacherId = String(formData.get('teacherId') || '').trim();
     const decision = String(formData.get('decision') || '');
     const note = String(formData.get('note') || '').trim();

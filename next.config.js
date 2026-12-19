@@ -1,10 +1,10 @@
 /** @type {import('next').NextConfig} */
-const path = require('path');
+import { fileURLToPath } from 'node:url';
 
 const nextConfig = {
   // Pin the workspace root to this project so Next.js doesn't pick up
   // lockfiles in parent directories (e.g. the user home folder).
-  outputFileTracingRoot: path.join(__dirname),
+  outputFileTracingRoot: fileURLToPath(new URL('.', import.meta.url)),
   experimental: {
     serverActions: {
       // ⚠️ เกินลิมิตนี้ Next.js จะตอบ 500 ตั้งแต่ก่อนถึงตัว server action
@@ -32,4 +32,4 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+export default nextConfig;

@@ -1,5 +1,7 @@
 import { COLLECTIONS } from '@/types/firestore';
-import { getServerDb } from '@/lib/firebase/server';
+import type { getServerDb } from '@/lib/firebase/server';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { listD1PublicTutorIds, listD1PublicTutors } from '@/lib/catalog/public-tutors';
 import { isTeacherAdminApproved } from '@/lib/auth/teacher-verification';
 
 export interface PublicTutorCourse {
@@ -170,6 +172,9 @@ function toPublicTutor(
 
 export async function getPublicTutorById(id: string): Promise<PublicTutor | null> {
   try {
+    const d1 = getSessionDatabase();
+    if (d1) return (await listD1PublicTutors(d1, id))[0] ?? null;
+    const { getServerDb } = await import('@/lib/firebase/server');
     const db = getServerDb();
     if (!db || !id.trim()) return null;
 
@@ -193,6 +198,9 @@ export async function getPublicTutorById(id: string): Promise<PublicTutor | null
 
 export async function listPublicTutors(): Promise<PublicTutor[]> {
   try {
+    const d1 = getSessionDatabase();
+    if (d1) return await listD1PublicTutors(d1);
+    const { getServerDb } = await import('@/lib/firebase/server');
     const db = getServerDb();
     if (!db) return [];
 
@@ -237,6 +245,9 @@ export async function listPublicTutorIds(): Promise<{ id: string; updatedAt: Dat
   // Lightweight sitemap path — ห้ามเรียก listPublicTutors (ดึง courses+centers
   // ครบทุกครู) เพราะ sitemap ถูก crawl บ่อยและจะเผา read หลักพันต่อครั้ง
   try {
+    const d1 = getSessionDatabase();
+    if (d1) return await listD1PublicTutorIds(d1);
+    const { getServerDb } = await import('@/lib/firebase/server');
     const db = getServerDb();
     if (!db) return [];
     const teacherSnapshot = await db

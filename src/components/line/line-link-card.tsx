@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import liff from '@line/liff';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { getFirebaseAuth } from '@/lib/firebase/client';
+import type { User } from 'firebase/auth';
 import { getLineClientConfig } from '@/lib/line/config';
 import { Button } from '@/components/ui/button';
 
@@ -11,9 +10,15 @@ interface LineLinkCardProps {
   initialLinked: boolean;
   initialEnabled?: boolean;
   handoffPath?: string;
+  authMode?: 'firebase' | 'd1';
+  liffIdOverride?: string;
 }
 
-function waitForFirebaseUser(): Promise<User | null> {
+async function waitForFirebaseUser(): Promise<User | null> {
+  const [{ onAuthStateChanged }, { getFirebaseAuth }] = await Promise.all([
+    import('firebase/auth'),
+    import('@/lib/firebase/client'),
+  ]);
   const auth = getFirebaseAuth();
   if (auth.currentUser) return Promise.resolve(auth.currentUser);
 
@@ -43,16 +48,19 @@ export function LineLinkCard({
   initialLinked,
   initialEnabled = true,
   handoffPath = '/my-profile',
+  authMode = 'firebase',
+  liffIdOverride,
 }: LineLinkCardProps) {
   const [linked, setLinked] = useState(initialLinked);
   const [enabled, setEnabled] = useState(initialEnabled);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const config = getLineClientConfig();
+  const liffId = liffIdOverride?.trim() || config.liffId;
   const autoLink = typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('line_link') === '1';
   // ผู้ใช้เชื่อมบัญชีแล้วแต่ระบบยังไม่ส่งข้อความ ต้องบอกตรง ๆ ไม่ใช่ปล่อยให้รอเงียบ ๆ
-  const linkable = config.enabled && config.notificationsEnabled;
+  const linkable = Boolean(liffId) && (authMode === 'd1' || config.notificationsEnabled);
 
   const finishAndReturn = useCallback(() => {
     const params = new URLSearchParams(window.location.search);
@@ -76,7 +84,7 @@ export function LineLinkCard({
     setBusy(true);
     setError('');
     try {
-      if (!config.liffId) throw new Error('ยังไม่ได้ตั้งค่า LIFF ID');
+      if (!liffId) throw new Error('ยังไม่ได้ตั้งค่า LIFF ID');
 
       if (!window.location.pathname.startsWith(handoffPath)) {
         const returnTo = `${window.location.pathname}${window.location.search}`;
@@ -84,38 +92,41 @@ export function LineLinkCard({
         return;
       }
 
-      await liff.init({ liffId: config.liffId });
+      await liff.init({ liffId });
       if (!liff.isLoggedIn()) {
         liff.login();
         return;
       }
 
       const idToken = liff.getIDToken();
-      const firebaseUser = await waitForFirebaseUser();
-      const firebaseToken = await firebaseUser?.getIdToken();
-      if (!firebaseToken) {
-        throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบ Google ก่อนเชื่อม LINE');
-      }
       if (!idToken) {
         throw new Error('ไม่พบการเข้าสู่ระบบ LINE กรุณาลองกดเชื่อมต่ออีกครั้ง');
       }
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authMode === 'firebase') {
+        const firebaseUser = await waitForFirebaseUser();
+        const firebaseToken = await firebaseUser?.getIdToken();
+        if (!firebaseToken) {
+          throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบก่อนเชื่อม LINE');
+        }
+        headers.Authorization = `Bearer ${firebaseToken}`;
+      }
+
       const response = await fetch('/api/line/link', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${firebaseToken}`,
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({ idToken }),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(payload.error === 'line_account_already_linked'
-          ? 'LINE บัญชีนี้ถูกผูกกับผู้ใช้อื่นแล้ว'
-          : 'เชื่อมต่อ LINE ไม่สำเร็จ');
+        if (payload.error === 'line_account_already_linked') throw new Error('LINE บัญชีนี้ถูกผูกกับผู้ใช้อื่นแล้ว');
+        if (payload.error === 'line_not_configured') throw new Error('ระบบ LINE Login ยังตั้งค่าไม่ครบ');
+        throw new Error('เชื่อมต่อ LINE ไม่สำเร็จ');
       }
+      const result = await response.json().catch(() => ({})) as { notificationsEnabled?: boolean };
       setLinked(true);
-      setEnabled(true);
+      setEnabled(typeof result.notificationsEnabled === 'boolean' ? result.notificationsEnabled : true);
       finishAndReturn();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '';
@@ -123,7 +134,7 @@ export function LineLinkCard({
     } finally {
       setBusy(false);
     }
-  }, [config.liffId, finishAndReturn, handoffPath]);
+  }, [authMode, finishAndReturn, handoffPath, liffId]);
 
   useEffect(() => {
     if (autoLink && !initialLinked && linkable) void linkLine();
@@ -133,13 +144,18 @@ export function LineLinkCard({
     setBusy(true);
     setError('');
     try {
-      const firebaseToken = await getFirebaseAuth().currentUser?.getIdToken();
-      if (!firebaseToken) {
-        throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบ Google ก่อนดำเนินการ');
+      const headers: Record<string, string> = {};
+      if (authMode === 'firebase') {
+        const { getFirebaseAuth } = await import('@/lib/firebase/client');
+        const firebaseToken = await getFirebaseAuth().currentUser?.getIdToken();
+        if (!firebaseToken) {
+          throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบก่อนดำเนินการ');
+        }
+        headers.Authorization = `Bearer ${firebaseToken}`;
       }
       const response = await fetch('/api/line/unlink', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${firebaseToken}` },
+        headers,
       });
       if (!response.ok) throw new Error('ยกเลิกการเชื่อมต่อ LINE ไม่สำเร็จ');
       setLinked(false);
@@ -161,6 +177,8 @@ export function LineLinkCard({
               ? 'ระบบแจ้งเตือนผ่าน LINE กำลังจะเปิดให้ใช้งาน — ตอนนี้ข่าวสารสำคัญยังส่งในแอปให้อยู่'
               : linked && enabled
                 ? 'เชื่อมต่อแล้ว พร้อมรับข่าวสารสำคัญ'
+                : authMode === 'd1' && !config.notificationsEnabled
+                  ? 'ผูกบัญชี LINE ได้แล้ว; การส่งข้อความจะเปิดเมื่อกำหนดค่าช่องทาง OA ครบ'
                 : 'เชื่อมต่อเพื่อรับแจ้งเตือนการเรียนและค่าเรียน'}
           </p>
         </div>

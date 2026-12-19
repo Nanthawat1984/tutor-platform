@@ -16,7 +16,11 @@ const ERROR_TH: Record<string, string> = {
   not_found: 'ไม่พบการจองนี้',
   past_session: 'เซสชันนี้เริ่มไปแล้ว ไม่สามารถยกเลิกได้',
   invalid_status: 'การจองนี้ยกเลิกไม่ได้ (ถูกยกเลิกหรือจบแล้ว)',
-  refund_failed: 'คืนเงินไม่สำเร็จ — กรุณาติดต่อผู้ดูแลระบบ',
+  dispute_open: 'การจองนี้กำลังอยู่ระหว่างตรวจสอบข้อพิพาท',
+  credit_not_found: 'ไม่พบเครดิตแพ็กเกจที่ผูกกับการจองนี้',
+  credit_already_released: 'คลาสนี้ปล่อยยอดให้ครูแล้ว กรุณาติดต่อผู้ดูแลระบบ',
+  conflict: 'สถานะการจองเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่',
+  refund_failed: 'คืนเงินหรือเครดิตไม่สำเร็จ — กรุณาติดต่อผู้ดูแลระบบ',
 };
 
 interface CancelBookingButtonProps {
@@ -37,7 +41,7 @@ export default function CancelBookingButton({
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ refunded: number } | null>(null);
+  const [result, setResult] = useState<{ refunded: number; refundedCredits: number; refundPending?: boolean } | null>(null);
 
   async function handleCancel(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,12 +54,12 @@ export default function CancelBookingButton({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: reason.trim() || undefined }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; refunded?: number };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; refunded?: number; refundedSatang?: number; refundedCredits?: number; refundPending?: boolean };
       if (!res.ok) {
         setError(ERROR_TH[data.error || ''] || 'ยกเลิกไม่สำเร็จ กรุณาลองใหม่');
         return;
       }
-      setResult({ refunded: Number(data.refunded) || 0 });
+      setResult({ refundPending: data.refundPending, refunded: Number(data.refundedSatang ?? data.refunded) / (data.refundedSatang === undefined ? 1 : 100) || 0, refundedCredits: Number(data.refundedCredits) || 0 });
       setOpen(false);
       router.refresh();
     } catch {
@@ -69,9 +73,11 @@ export default function CancelBookingButton({
     return (
       <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
         ยกเลิกคลาสแล้ว
-        {result.refunded > 0
+        {result.refundPending ? ' — รับคำขอคืนเงินแล้ว กำลังดำเนินการคืนช่องทางที่ชำระ' : result.refunded > 0
           ? ` — คืนเครดิตวอลเล็ตให้ผู้ปกครอง ${formatCurrency(result.refunded)} (ดูที่หน้าการชำระเงิน)`
-          : ' — ไม่มีเงินคืน'}
+          : result.refundedCredits > 0
+            ? ` — คืนเครดิตแพ็กเกจให้ผู้ปกครอง ${result.refundedCredits} ครั้ง`
+            : ' — ไม่มีเงินคืน'}
       </p>
     );
   }
@@ -89,7 +95,7 @@ export default function CancelBookingButton({
           className="space-y-2 rounded-xl border border-rose-100 bg-rose-50/50 p-3"
         >
           <p className="text-xs font-semibold text-rose-700">
-            ยกเลิกแล้วกู้คืนไม่ได้ — เงินจะคืนเป็นเครดิตวอลเล็ตให้ผู้ปกครอง
+            ยกเลิกแล้วกู้คืนไม่ได้ — เงินคืนจะดำเนินการตามช่องทางที่ชำระ
             (ยกเลิกล่วงหน้า ≥ 24 ชม. คืนเต็ม, สายคืน 50%)
           </p>
           <Textarea

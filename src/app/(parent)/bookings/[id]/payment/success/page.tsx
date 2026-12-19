@@ -1,15 +1,25 @@
-import { getServerDb } from '@/lib/firebase/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardLayout } from '@/components/layout/dashboard';
 import { PARENT_NAV_ITEMS } from '@/components/layout/nav';
-import { COLLECTIONS } from '@/types/firestore';
 import { formatDate, formatTime } from '@/lib/utils';
 import { requireSessionUser } from '@/lib/auth/session';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getD1BookingDetails } from '@/lib/bookings/d1-booking-detail';
+import type { D1SessionDatabase } from '@/lib/auth/d1-session';
 import { PAYMENT_METHODS } from '@/lib/payments/config';
 import PaymentReceipt from '@/components/parent/payment-receipt';
+
+type SuccessPayment = {
+  id: string;
+  receiptNumber?: string;
+  transactionId?: string;
+  method?: string;
+  amount?: number;
+  status?: string;
+};
 
 export default async function PaymentSuccessPage({
   params,
@@ -18,21 +28,67 @@ export default async function PaymentSuccessPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ paymentId?: string }>;
 }) {
-  const db = getServerDb();
-  if (!db) return redirect('/login');
   const session = await requireSessionUser();
   const { id: bookingId } = await params;
   const { paymentId } = await searchParams;
 
-  const bookingSnap = await db.collection(COLLECTIONS.BOOKINGS).doc(bookingId).get();
-  if (!bookingSnap.exists) redirect('/bookings');
-  const booking = { id: bookingSnap.id, ...bookingSnap.data() } as any;
-  if (booking.parentId !== session.uid) redirect('/bookings');
+  let booking: { studentName: string; courseTitle: string; bookingDate: string; startTime: string; totalPrice: number };
+  let payment: SuccessPayment | null = null;
+  const d1 = getSessionDatabase();
 
-  let payment: any = null;
-  if (paymentId) {
-    const paymentSnap = await db.collection(COLLECTIONS.PAYMENTS).doc(paymentId).get();
-    if (paymentSnap.exists) payment = { id: paymentSnap.id, ...paymentSnap.data() };
+  if (d1) {
+    if (session.role !== 'parent') redirect('/bookings');
+    const detail = await getD1BookingDetails(d1, { bookingId, uid: session.uid, role: 'parent' });
+    if (!detail) redirect('/bookings');
+    booking = detail;
+
+    if (paymentId) {
+      const paymentRow = await d1.prepare(`SELECT id, receipt_number AS receiptNumber, method, status,
+        coalesce(nullif(gross_amount_satang, 0), amount_satang) AS amountSatang FROM payments
+        WHERE id = ? AND booking_id = ? AND parent_id = ?`)
+        .bind(paymentId, bookingId, session.uid)
+        .first() as { id: string; receiptNumber: string | null; method: string; status: string; amountSatang: number } | null;
+      if (paymentRow) {
+        payment = {
+          id: paymentRow.id, receiptNumber: paymentRow.receiptNumber || undefined,
+          method: paymentRow.method, status: paymentRow.status, amount: paymentRow.amountSatang / 100,
+        };
+      }
+    }
+  } else {
+    const { getServerDb } = await import('@/lib/firebase/server');
+    const { COLLECTIONS } = await import('@/types/firestore');
+    const db = getServerDb();
+    if (!db) return redirect('/login');
+
+    const bookingSnap = await db.collection(COLLECTIONS.BOOKINGS).doc(bookingId).get();
+    if (!bookingSnap.exists) redirect('/bookings');
+    const bookingData = bookingSnap.data() as Record<string, unknown>;
+    if (bookingData.parentId !== session.uid) redirect('/bookings');
+    booking = {
+      studentName: String(bookingData.studentName || ''),
+      courseTitle: String(bookingData.courseTitle || ''),
+      bookingDate: String(bookingData.bookingDate || ''),
+      startTime: String(bookingData.startTime || ''),
+      totalPrice: Number(bookingData.totalPrice) || 0,
+    };
+
+    if (paymentId) {
+      const paymentSnap = await db.collection(COLLECTIONS.PAYMENTS).doc(paymentId).get();
+      if (paymentSnap.exists) {
+        const paymentData = paymentSnap.data() as Record<string, unknown>;
+        if (paymentData.bookingId === bookingId && paymentData.parentId === session.uid) {
+          payment = {
+            id: paymentSnap.id,
+            receiptNumber: typeof paymentData.receiptNumber === 'string' ? paymentData.receiptNumber : undefined,
+            transactionId: typeof paymentData.transactionId === 'string' ? paymentData.transactionId : undefined,
+            method: typeof paymentData.method === 'string' ? paymentData.method : undefined,
+            amount: typeof paymentData.amount === 'number' ? paymentData.amount : undefined,
+            status: typeof paymentData.status === 'string' ? paymentData.status : undefined,
+          };
+        }
+      }
+    }
   }
 
   const methodLabel = PAYMENT_METHODS.find((m) => m.id === payment?.method)?.label

@@ -9,6 +9,8 @@ import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
 import { Clock3, Search, Star, Users, UserCheck, X } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { requireAdmin } from '@/lib/auth/guards';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { D1AdminTeacherList } from '@/components/teacher/d1-admin-review';
 import { deriveAdminReviewStatus } from '@/lib/auth/teacher-verification';
 
 interface TeachersSearchParams {
@@ -29,6 +31,7 @@ const KYC_STATUS_LABELS: Record<string, string> = {
 };
 
 export default async function AdminTeachersPage({ searchParams }: TeachersSearchParams) {
+  if (getSessionDatabase()) return <D1AdminTeacherList />;
   const { db } = await requireAdmin();
 
   const { q = '', status = 'all', kyc = 'all', sort = 'newest' } = await searchParams;

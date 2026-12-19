@@ -2,7 +2,8 @@
 // Reads session cookie set by /api/auth/session and decodes it
 
 import { cookies } from 'next/headers';
-import { getServerAuth } from '@/lib/firebase/server';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getD1SessionUser } from './d1-session';
 
 // IMPORTANT: Firebase Hosting strips ALL cookies from incoming requests
 // EXCEPT the specially-named `__session` cookie. Using any other name means
@@ -30,7 +31,11 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     if (!token) return null;
 
+    const sessionDatabase = getSessionDatabase();
+    if (sessionDatabase) return await getD1SessionUser(sessionDatabase, token);
+
     // The cookie contains a Firebase ID token — verify it
+    const { getServerAuth } = await import('@/lib/firebase/server');
     const auth = getServerAuth();
     if (!auth) return null;
 

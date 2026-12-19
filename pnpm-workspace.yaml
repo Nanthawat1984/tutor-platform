@@ -9,6 +9,7 @@ allowBuilds:
   protobufjs: true
   sharp: true
   unrs-resolver: true
+  workerd: true
 overrides:
   postcss: 8.5.26
   # sharp 0.35.5 แก้ CVE ใน librsvg/libheif (GHSA-g89c-p67h-r497, CVE-2026-96889)

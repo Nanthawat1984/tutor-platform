@@ -1,15 +1,4 @@
 {
-  "hosting": {
-    "source": ".",
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
-    "frameworksBackend": {
-      "region": "asia-east1"
-    }
-  },
   "firestore": [
     { "database": "(default)", "rules": "firestore.rules" },
     { "database": "tutor", "rules": "firestore.rules", "indexes": "firestore.indexes.json" }

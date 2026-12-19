@@ -7,7 +7,7 @@ export type StudentPhotoBooking = {
   status?: unknown;
 };
 
-const STUDENT_PHOTO_FILE_PATTERN = /^student-photo-\d+\.(?:jpg|jpeg|png|webp)$/i;
+const STUDENT_PHOTO_FILE_PATTERN = /^student-photo-\d+(?:-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\.(?:jpg|jpeg|png|webp)$/i;
 
 export function isValidStudentPhotoPath(path: string, studentId: string): boolean {
   if (!path || !studentId) return false;

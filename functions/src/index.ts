@@ -297,25 +297,27 @@ export const onPaymentStatusChange = lineRuntime().region('asia-southeast1').fir
           status: 'confirmed',
           updatedAt: FieldValue.serverTimestamp(),
         });
+      }
 
-        // Escrow: เติม pendingBalance ของครู (ครั้งแรกที่จ่าย)
-        if (teacherId && netAmount > 0) {
-          const walletRef = db.collection('wallets').doc(teacherId);
-          const walletSnap = await walletRef.get();
-          if (walletSnap.exists) {
-            await walletRef.update({
-              pendingBalance: FieldValue.increment(netAmount),
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          } else {
-            await walletRef.set({
-              teacherId,
-              pendingBalance: netAmount,
-              availableBalance: 0,
-              totalEarned: 0,
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          }
+      // Escrow: เติม pendingBalance ของครูทุกกรณีที่จ่ายสำเร็จ (ครั้งแรกที่จ่าย)
+      // ⚠️ ไม่ผูกกับสถานะ booking — releaseEscrow ทีหลังจะหัก pending เสมอ
+      // ถ้าไม่เติมตรงนี้ wallet ครูจะหาย (กันซ้ำด้วย escrowProcessed ด้านบนแล้ว)
+      if (teacherId && netAmount > 0) {
+        const walletRef = db.collection('wallets').doc(teacherId);
+        const walletSnap = await walletRef.get();
+        if (walletSnap.exists) {
+          await walletRef.update({
+            pendingBalance: FieldValue.increment(netAmount),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          await walletRef.set({
+            teacherId,
+            pendingBalance: netAmount,
+            availableBalance: 0,
+            totalEarned: 0,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
         }
       }
 
@@ -400,20 +402,7 @@ export const retryLineNotifications = lineRuntime().region('asia-southeast1').pu
 // HTTP FUNCTIONS (API endpoints)
 // =============================================
 
-// Payment webhook — DEPRECATED (legacy Omise/2C2P endpoint).
-// Stripe is now handled by the Next.js route /api/payments/stripe-webhook with
-// signature verification + event dedup. This endpoint is kept as a 410 stub so
-// old gateway configs fail loudly instead of writing payment status without
-// escrow guards. Remove entirely once no external config references it.
-export const paymentWebhook = lineRuntime().https.onRequest(async (req, res) => {
-  if (req.method !== 'POST') {
-    res.status(405).send('Method not allowed');
-    return;
-  }
-
-  console.warn('paymentWebhook called: deprecated endpoint, use /api/payments/stripe-webhook');
-  res.status(410).json({ error: 'deprecated_endpoint', use: '/api/payments/stripe-webhook' });
-});
+// Payment webhook — DEPRECATED (legacy Omise/2C2P endpoint removed; Stripe uses /api/payments/stripe-webhook).
 
 // LINE Webhook — ตรวจ signature ก่อน parse และไม่ query ข้อมูลส่วนตัวโดยไม่มี link
 export const lineWebhook = lineRuntime().region('asia-southeast1').https.onRequest(async (req, res) => {

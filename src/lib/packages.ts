@@ -12,13 +12,9 @@ import {
   type AvailabilityBooking,
   type AvailabilitySchedule,
 } from '@/lib/booking/availability';
+export { packagePriceBreakdown } from './package-pricing';
 
 export const LOW_CREDIT_THRESHOLD = 2; // เหลือ ≤ 2 ครั้ง → แจ้งเตือนชวนต่อแพ็กเกจ
-
-export function packagePriceBreakdown(pricePerSession: number, sessionsTotal: number) {
-  const list = Math.max(0, Math.round(Number(pricePerSession) || 0)) * Math.max(1, Math.round(sessionsTotal));
-  return { list };
-}
 
 export function computePackageTotals(priceTotal: number) {
   const amount = Math.max(0, Math.round(Number(priceTotal) || 0));

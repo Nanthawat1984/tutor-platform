@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation';
-import { getServerDb } from '@/lib/firebase/server';
 import { requireSessionUser } from '@/lib/auth/session';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { getRoleHomePath } from '@/lib/auth/role-routes';
 import { COLLECTIONS } from '@/types/firestore';
 import type { Metadata } from 'next';
+import FinancialEnvironmentBanner from '@/components/payments/financial-environment-banner';
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -12,12 +14,16 @@ export const metadata: Metadata = {
  * Admin section guard.
  *
  * Middleware only checks that a user is logged in (cookie present). This layout
- * additionally verifies — server-side, straight from Firestore (single source of
- * truth for role) — that the current user actually has role === 'admin'.
+ * additionally verifies the current account's role on the server.
  * Non-admins are redirected to their own home page.
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSessionUser();
+  if (getSessionDatabase()) {
+    if (session.role !== 'admin') redirect(getRoleHomePath(session.role));
+    return <><FinancialEnvironmentBanner/>{children}</>;
+  }
+  const { getServerDb } = await import('@/lib/firebase/server');
   const db = getServerDb();
   if (!db) return redirect('/login');
 

@@ -147,8 +147,8 @@ assert.match(functionsIndex, /TAX_WITHHOLDING_RATE/,
   'functions escrow release must withhold the same 3% tax as the app');
 assert.match(functionsIndex, /taxWithheldAt/,
   'functions escrow release must write the same idempotency marker as the app');
-assert.match(functionsIndex, /deprecated_endpoint/,
-  'legacy paymentWebhook must be a deprecated stub, never writing payment status');
+assert.doesNotMatch(functionsIndex, /export const paymentWebhook/,
+  'legacy paymentWebhook must be removed from functions');
 assert.doesNotMatch(functionsIndex, /case 'charge\.complete'/,
   'legacy Omise charge handler must be removed from functions');
 assert.match(functionsIndex, /dailyBookingReminder[\s\S]{0,600}Intl\.DateTimeFormat\('en-CA',\s*\{\s*timeZone:\s*'Asia\/Bangkok'/,
@@ -167,7 +167,7 @@ assert.match(uploadSlipRoute, /checkRateLimit\(`slip:/,
   'parent slip upload must be rate-limited per user');
 assert.match(uploadSlipRoute, /status:\s*429/,
   'rate-limited slip upload must return 429 with Retry-After');
-assert.match(adminPayoutSlip, /checkRateLimit\(`payout-slip:/,
+assert.match(adminPayoutSlip, /checkRateLimit\((?:`payout-slip:\$\{(?:session\.uid|adminUid)\}`|'payout-slip:'\s*\+\s*(?:session\.uid|adminUid))/,
   'admin payout-slip upload must be rate-limited per admin');
 assert.match(healthRoute, /\/api\/health|integrations/,
   'health probe must report integration flags without secrets');

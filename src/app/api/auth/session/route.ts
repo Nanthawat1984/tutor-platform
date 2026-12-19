@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerAuth } from '@/lib/firebase/server';
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE } from '@/lib/auth/session';
+import { getSessionDatabase } from '@/lib/auth/session-db';
+import { revokeD1Session } from '@/lib/auth/d1-session';
 
 /**
  * POST /api/auth/session
@@ -8,6 +10,9 @@ import { SESSION_COOKIE_NAME, SESSION_MAX_AGE } from '@/lib/auth/session';
  * Verifies the Firebase ID token and sets an HTTP-only session cookie.
  */
 export async function POST(request: NextRequest) {
+  if (getSessionDatabase()) {
+    return NextResponse.json({ error: 'unsupported_sign_in' }, { status: 400 });
+  }
   const auth = getServerAuth();
   if (!auth) {
     return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
@@ -62,7 +67,16 @@ export async function POST(request: NextRequest) {
  * DELETE /api/auth/session
  * Clears the session cookie (logout).
  */
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  const db = getSessionDatabase();
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (db && token) {
+    try {
+      await revokeD1Session(db, token);
+    } catch {
+      return NextResponse.json({ error: 'session_revoke_failed' }, { status: 503 });
+    }
+  }
   const response = NextResponse.json({ ok: true });
   response.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,

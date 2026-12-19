@@ -11,6 +11,9 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS } from '@/types/firestore';
 import { computeFees } from './config';
+import { generateReceiptNumber } from './receipt-number';
+
+export { generateReceiptNumber } from './receipt-number';
 
 type AdminFirestore = Firestore;
 
@@ -148,18 +151,6 @@ export async function getPaymentForBooking(db: AdminFirestore, bookingId: string
 // 3. escrow: เติม pendingBalance ของครู (เฉพาะครั้งแรก — กันซ้ำ)
 // 4. แจ้งเตือนผู้ปกครอง
 // ─────────────────────────────────────────────
-export function generateReceiptNumber(paymentId: string, issuedAt: Date = new Date()): string {
-  const dateParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Bangkok',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(issuedAt);
-  const date = Object.fromEntries(dateParts.map((part) => [part.type, part.value]));
-  const suffix = paymentId.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase().padStart(8, '0');
-  return `TF-RC-${date.year}${date.month}${date.day}-${suffix}`;
-}
-
 export async function markPaymentPaid(
   db: AdminFirestore,
   paymentId: string,
@@ -208,17 +199,19 @@ export async function markPaymentPaid(
   });
 
   // 2) ยืนยันการจอง (ถ้ายัง pending)
-  let wasPending = false;
   if (booking && booking.status === 'pending') {
-    wasPending = true;
     await bookingRef.update({
       status: 'confirmed',
       updatedAt: FieldValue.serverTimestamp(),
     });
   }
 
-  // 3) escrow — เติม wallet pending ของครู (ครั้งแรกที่จ่าย)
-  if (teacherId && netAmount > 0 && wasPending) {
+  // 3) escrow — เติม wallet pending ของครู ทุกกรณีที่จ่ายสำเร็จ (ครั้งแรกที่จ่าย)
+  // ⚠️ ห้ามผูกกับสถานะ booking (wasPending) — payment ที่จ่ายตอน booking
+  // ยืนยันไปแล้ว/ไม่มี doc แล้ว ต้องถูกเติม escrow ด้วย ไม่เช่นนั้น
+  // releaseEscrowForBooking จะหัก pendingBalance ภายหลังแต่ไม่มีเงินให้หัก
+  // (กันประมวลผลซ้ำด้วย escrowProcessed ที่เช็คด้านบนแล้ว)
+  if (teacherId && netAmount > 0) {
     const wallet = await getOrCreateWallet(db, teacherId);
     await wallet.ref.update({
       pendingBalance: FieldValue.increment(netAmount),
@@ -508,20 +501,34 @@ export async function releaseEscrowForBooking(
   const payoutAmount = netAmount - taxWithheld;
 
   // บันทึกผลการหักลง payment doc (ใช้ทำ 50 ทวิ / ภ.ง.ด.53)
-  await db.collection(COLLECTIONS.PAYMENTS).doc(payment.id).update({
-    taxWithheld,
-    payoutAmount,
-    taxExemptReason: belowThreshold ? 'below_threshold_1000' : null,
-    taxWithheldAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-  });
-
+  // + อัปยอด wallet ใน transaction เดียวกัน: idempotent แบบ concurrent
+  //   (รีเช็ค marker ใน tx กัน release ซ้ำ) และหัก pendingBalance ครูได้
+  //   ไม่เกินยอดที่เคยเติมจริง (clamp ≥ 0) — เงื่อนไขเก่าที่เติม escrow
+  //   ไม่ครบจาก wasPending จะไม่ القطข้าม wallet มีติดลบแบบโอกาสแย่างหนังมือ
   const wallet = await getOrCreateWallet(db, payment.teacherId);
-  await wallet.ref.update({
-    pendingBalance: FieldValue.increment(-netAmount),
-    availableBalance: FieldValue.increment(payoutAmount),
-    totalEarned: FieldValue.increment(payoutAmount),
-    updatedAt: FieldValue.serverTimestamp(),
+  const paymentRef = db.collection(COLLECTIONS.PAYMENTS).doc(payment.id);
+  await db.runTransaction(async (tx) => {
+    const paySnap = await tx.get(paymentRef);
+    if (paySnap.exists) {
+      const p = paySnap.data() as any;
+      if (p.taxWithheldAt !== undefined || p.payoutAmount !== undefined) return;
+    }
+    const walSnap = await tx.get(wallet.ref);
+    const w = (walSnap.exists ? walSnap.data() : {}) as any;
+    const r2 = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
+    tx.update(paymentRef, {
+      taxWithheld,
+      payoutAmount,
+      taxExemptReason: belowThreshold ? 'below_threshold_1000' : null,
+      taxWithheldAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(wallet.ref, {
+      pendingBalance: Math.max(0, r2(r2(w.pendingBalance) - netAmount)),
+      availableBalance: r2(r2(w.availableBalance) + payoutAmount),
+      totalEarned: r2(r2(w.totalEarned) + payoutAmount),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
   });
 }
 

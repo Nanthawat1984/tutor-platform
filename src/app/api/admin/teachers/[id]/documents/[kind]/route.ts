@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerStorage } from '@/lib/firebase/server';
 import { requireAdmin } from '@/lib/auth/guards';
+import { getSessionUser } from '@/lib/auth/session';
+import { getPrivateFiles, getSessionDatabase } from '@/lib/auth/session-db';
+import { readD1TeacherDocument } from '@/lib/catalog/teacher-documents';
 import { COLLECTIONS } from '@/types/firestore';
 import { storagePathFromDownloadUrl } from '@/lib/auth/teacher-verification';
 
@@ -15,6 +17,21 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string; kind: string }> },
 ) {
+  const d1 = getSessionDatabase();
+  if (d1) {
+    try {
+      const files = getPrivateFiles();
+      if (!files) throw new Error('Missing private file storage');
+      const { id, kind } = await params;
+      return await readD1TeacherDocument(d1, files, await getSessionUser(), id, kind);
+    } catch {
+      return NextResponse.json({ error: 'document_view_failed' }, {
+        status: 503,
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+  }
+
   let db;
   try {
     ({ db } = await requireAdmin());
@@ -22,6 +39,7 @@ export async function GET(
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
+  const { getServerStorage } = await import('@/lib/firebase/server');
   const storage = getServerStorage();
   if (!db || !storage) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
 

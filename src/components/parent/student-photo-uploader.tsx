@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import { Camera, Check, ImageOff, Loader2, Trash2, X } from 'lucide-react';
-import { getFirebaseAuth } from '@/lib/firebase/client';
 import {
   isValidStudentPhotoPath,
   STUDENT_PHOTO_MAX_BYTES,
@@ -14,24 +12,42 @@ interface StudentPhotoUploaderProps {
   parentId: string;
   studentId: string;
   initialPath?: string | null;
+  authMode?: 'firebase' | 'd1';
 }
 
-export function StudentPhotoUploader({ parentId, studentId, initialPath }: StudentPhotoUploaderProps) {
+export function StudentPhotoUploader({ parentId, studentId, initialPath, authMode = 'firebase' }: StudentPhotoUploaderProps) {
   const [path, setPath] = useState(initialPath || '');
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [authReady, setAuthReady] = useState(false);
-  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(authMode === 'd1');
+  const [authUid, setAuthUid] = useState<string | null>(authMode === 'd1' ? parentId : null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
-      setAuthUid(user?.uid || null);
+    if (authMode === 'd1') {
+      setAuthUid(parentId);
       setAuthReady(true);
-    });
-    return unsub;
-  }, []);
+      return;
+    }
+    let cancelled = false;
+    let unsubscribe = () => {};
+    void Promise.all([import('firebase/auth'), import('@/lib/firebase/client')])
+      .then(([firebaseAuth, firebaseClient]) => {
+        if (cancelled) return;
+        unsubscribe = firebaseAuth.onAuthStateChanged(firebaseClient.getFirebaseAuth(), (user) => {
+          setAuthUid(user?.uid || null);
+          setAuthReady(true);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuthUid(null);
+          setAuthReady(true);
+        }
+      });
+    return () => { cancelled = true; unsubscribe(); };
+  }, [authMode, parentId]);
 
   useEffect(() => () => {
     if (localPreview) URL.revokeObjectURL(localPreview);
@@ -59,9 +75,12 @@ export function StudentPhotoUploader({ parentId, studentId, initialPath }: Stude
 
     setUploading(true);
     try {
-      const auth = getFirebaseAuth();
-      if (!auth.currentUser || auth.currentUser.uid !== parentId) {
-        throw new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ปกครองเจ้าของโปรไฟล์');
+      if (authMode === 'firebase') {
+        const { getFirebaseAuth } = await import('@/lib/firebase/client');
+        const auth = getFirebaseAuth();
+        if (!auth.currentUser || auth.currentUser.uid !== parentId) {
+          throw new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ปกครองเจ้าของโปรไฟล์');
+        }
       }
 
       const uploadForm = new FormData();

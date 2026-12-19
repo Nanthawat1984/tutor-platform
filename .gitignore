@@ -8,6 +8,8 @@ out
 .env.local
 .env.development
 .env.*.local
+.dev.vars
+.dev.vars.*
 *firebase-adminsdk*.json
 
 # Generated service account / local DB helper scripts (contain real keys)
@@ -49,3 +51,7 @@ uat-*.log
 .firebase/
 *.tsbuildinfo
 deploy-rollout.log
+/dist/
+.vinext/
+.cloudflare/
+!/postcss.config.cjs

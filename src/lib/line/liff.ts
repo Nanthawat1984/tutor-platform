@@ -17,8 +17,9 @@ interface LineVerifyResponse {
 
 export async function verifyLineIdToken(
   idToken: string,
+  expectedChannelId?: string,
 ): Promise<{ lineUserId: string; channelId: string }> {
-  const channelId = process.env.LINE_LOGIN_CHANNEL_ID?.trim();
+  const channelId = expectedChannelId?.trim() || process.env.LINE_LOGIN_CHANNEL_ID?.trim();
   if (!channelId) throw new LineTokenVerificationError('LINE channel is not configured');
 
   const response = await fetch('https://api.line.me/oauth2/v2.1/verify', {
