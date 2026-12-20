@@ -1,15 +1,10 @@
 // Server-side session helpers
-// Reads session cookie set by /api/auth/session and decodes it
+// Reads the __session cookie and resolves the D1 account session.
 
 import { cookies } from 'next/headers';
 import { getSessionDatabase } from '@/lib/auth/session-db';
 import { getD1SessionUser } from './d1-session';
 
-// IMPORTANT: Firebase Hosting strips ALL cookies from incoming requests
-// EXCEPT the specially-named `__session` cookie. Using any other name means
-// the middleware / server-side cookies() reads will never see the session
-// on the deployed version. See:
-// https://firebase.google.com/docs/hosting/manage-cache#using_cookies
 const SESSION_COOKIE_NAME = '__session';
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 
@@ -22,8 +17,8 @@ export interface SessionUser {
 }
 
 /**
- * Read the session cookie and decode the user.
- * Returns null if no valid session exists.
+ * Read the session cookie and decode the user from D1.
+ * Returns null if D1 is unavailable or no valid session exists.
  */
 export async function getSessionUser(): Promise<SessionUser | null> {
   try {
@@ -32,21 +27,9 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     if (!token) return null;
 
     const sessionDatabase = getSessionDatabase();
-    if (sessionDatabase) return await getD1SessionUser(sessionDatabase, token);
+    if (!sessionDatabase) return null;
 
-    // The cookie contains a Firebase ID token — verify it
-    const { getServerAuth } = await import('@/lib/firebase/server');
-    const auth = getServerAuth();
-    if (!auth) return null;
-
-    const decoded = await auth.verifyIdToken(token);
-    return {
-      uid: decoded.uid,
-      email: decoded.email || '',
-      displayName: decoded.name || decoded.email || '',
-      role: (decoded as any).role || 'parent',
-      photoURL: decoded.picture || undefined,
-    };
+    return await getD1SessionUser(sessionDatabase, token);
   } catch {
     return null;
   }

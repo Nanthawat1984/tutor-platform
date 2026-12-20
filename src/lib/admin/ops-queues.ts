@@ -8,9 +8,6 @@
  * แดชบอร์ดกับที่แจ้งเตือนอัตโนมัติสอดคล้องกัน — ถ้าจะปรับตัวเลขให้แก้ทั้งสองที่
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
-import { COLLECTIONS } from '@/types/firestore';
-
 export type QueueSeverity = 'idle' | 'watch' | 'action';
 
 export interface OpsQueueCounts {
@@ -149,35 +146,4 @@ export function summarizeOpsQueues(cards: readonly OpsQueueCard[]): OpsQueueSumm
     if (card.severity === 'action') summary.actionCount += card.count;
   }
   return summary;
-}
-
-/**
- * นับคิวทั้งหมดจาก Firestore ด้วย count aggregation (อ่านแค่ตัวเลข
- * ไม่ดึงเอกสาร ไม่มี PFI) ใช้ร่วมกันทั้งหน้าแดชบอร์ดและ API
- */
-export async function countOpsQueues(db: Firestore): Promise<OpsQueueCounts> {
-  const [
-    awaitingReview,
-    paidUnreleased,
-    payoutRequested,
-    payoutProcessing,
-    stuckWebhooks,
-    failedOutbox,
-  ] = await Promise.all([
-    db.collection(COLLECTIONS.PAYMENTS).where('status', '==', 'awaiting_review').count().get(),
-    db.collection(COLLECTIONS.PAYMENTS).where('status', '==', 'paid').count().get(),
-    db.collection(COLLECTIONS.PAYOUTS).where('status', '==', 'requested').count().get(),
-    db.collection(COLLECTIONS.PAYOUTS).where('status', '==', 'processing').count().get(),
-    db.collection(COLLECTIONS.STRIPE_EVENTS).where('status', '==', 'processing').count().get(),
-    db.collection('lineNotificationOutbox').where('status', '==', 'failed').count().get(),
-  ]);
-
-  return {
-    paymentsAwaitingReview: awaitingReview.data().count,
-    paymentsPaid: paidUnreleased.data().count,
-    payoutsRequested: payoutRequested.data().count,
-    payoutsProcessing: payoutProcessing.data().count,
-    stripeEventsProcessing: stuckWebhooks.data().count,
-    lineOutboxFailed: failedOutbox.data().count,
-  };
 }

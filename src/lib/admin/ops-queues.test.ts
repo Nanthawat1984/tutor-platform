@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-expect-error Node's built-in TypeScript runner needs the explicit extension.
-import { buildOpsQueueCards, classifyQueue, countOpsQueues, EMPTY_OPS_QUEUE_COUNTS, OPS_QUEUE_DEFINITIONS, summarizeOpsQueues } from './ops-queues.ts';
+import { buildOpsQueueCards, classifyQueue, EMPTY_OPS_QUEUE_COUNTS, OPS_QUEUE_DEFINITIONS, summarizeOpsQueues } from './ops-queues.ts';
 
 test('every queue definition is complete and has ordered thresholds', () => {
   for (const definition of OPS_QUEUE_DEFINITIONS) {
@@ -99,35 +99,4 @@ test('every queue that needs manual work links to a real admin page', () => {
     if (!card.actionHref) continue;
     assert.match(card.actionHref, /^\/admin\/[a-z-]+$/, `${card.key} ต้องชี้ไปหน้าแอดมินที่มีอยู่จริง`);
   }
-});
-
-test('countOpsQueues reads six count aggregations without fetching documents', async () => {
-  const collections: string[] = [];
-  const db = {
-    collection(name: string) {
-      collections.push(name);
-      return {
-        where(_field: string, _op: string, value: string) {
-          return {
-            count() {
-              return { get: async () => ({ data: () => ({ count: value.length }) }) };
-            },
-          };
-        },
-      };
-    },
-  } as any;
-
-  const counts = await countOpsQueues(db);
-
-  assert.equal(collections.length, 6);
-  assert.deepEqual(counts, {
-    // ใน mock ค่า value คือความยาวของสตริงสถานะ
-    paymentsAwaitingReview: 'awaiting_review'.length,
-    paymentsPaid: 'paid'.length,
-    payoutsRequested: 'requested'.length,
-    payoutsProcessing: 'processing'.length,
-    stripeEventsProcessing: 'processing'.length,
-    lineOutboxFailed: 'failed'.length,
-  });
 });

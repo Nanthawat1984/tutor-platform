@@ -9,11 +9,13 @@ import { getRoleHomePath } from '@/lib/auth/role-routes';
 
 // Single /notifications route for every role — route groups ((parent)/(teacher))
 // share the same URL space, so two group pages at /notifications collide at
-// build time. This page branches nav + accent by the Firestore role instead.
+// build time. This page branches nav + accent by the session role instead.
 export default async function NotificationsPage() {
   const session = await requireSessionUser();
   const d1 = getSessionDatabase();
-  let role: string = d1 ? session.role : '';
+  if (!d1) redirect('/login');
+  const role = session.role;
+  if (!['parent', 'teacher', 'admin'].includes(role)) redirect(getRoleHomePath(role as any));
 
   const navItems = role === 'teacher' ? TEACHER_NAV_ITEMS : role === 'admin' ? ADMIN_NAV_ITEMS : PARENT_NAV_ITEMS;
   const layoutRole = (role === 'teacher' ? 'teacher' : role === 'admin' ? 'admin' : 'parent') as 'teacher' | 'parent' | 'admin';
@@ -24,46 +26,19 @@ export default async function NotificationsPage() {
       ? 'border-amber-200 bg-amber-50/60'
       : 'border-pink-200 bg-pink-50/60';
 
-  let items: any[] = [];
-  let markAllReadAction: () => Promise<void>;
-  if (d1) {
-    const row = await d1.prepare(`
-      SELECT json_group_array(json_object('id', id, 'title', title, 'body', body, 'isRead', is_read)) AS payload
-      FROM (SELECT id, title, body, is_read FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50)
-    `).bind(session.uid).first() as { payload?: string } | null;
-    items = JSON.parse(row?.payload || '[]');
-    markAllReadAction = async function markAllReadD1() {
-      'use server';
-      const current = await requireSessionUser();
-      const currentDb = getSessionDatabase();
-      if (!currentDb) return;
-      await currentDb.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').bind(current.uid).run();
-      redirect('/notifications');
-    };
-  } else {
-    const { getServerDb } = await import('@/lib/firebase/server');
-    const { COLLECTIONS } = await import('@/types/firestore');
-    const db = getServerDb();
-    if (!db) return redirect('/login');
-    const userSnap = await db.collection(COLLECTIONS.USERS).doc(session.uid).get();
-    const firebaseRole = (userSnap.exists ? (userSnap.data()?.role as string) : null) || 'parent';
-    role = firebaseRole;
-    if (!['parent', 'teacher', 'admin'].includes(firebaseRole)) redirect(getRoleHomePath(firebaseRole as any));
-    const snap = await db.collection(COLLECTIONS.NOTIFICATIONS).where('userId', '==', session.uid).orderBy('createdAt', 'desc').limit(50).get();
-    items = snap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    markAllReadAction = async function markAllReadFirebase() {
-      'use server';
-      const dbRef = getServerDb();
-      if (!dbRef) return;
-      const current = await requireSessionUser();
-      const unread = await dbRef.collection(COLLECTIONS.NOTIFICATIONS).where('userId', '==', current.uid).where('isRead', '==', false).limit(200).get();
-      const batch = dbRef.batch();
-      unread.docs.forEach((d: any) => batch.update(d.ref, { isRead: true }));
-      await batch.commit();
-      redirect('/notifications');
-    };
+  const row = await d1.prepare(`
+    SELECT json_group_array(json_object('id', id, 'title', title, 'body', body, 'isRead', is_read)) AS payload
+    FROM (SELECT id, title, body, is_read FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50)
+  `).bind(session.uid).first() as { payload?: string } | null;
+  const items: any[] = JSON.parse(row?.payload || '[]');
+  async function markAllReadAction() {
+    'use server';
+    const current = await requireSessionUser();
+    const currentDb = getSessionDatabase();
+    if (!currentDb) return;
+    await currentDb.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').bind(current.uid).run();
+    redirect('/notifications');
   }
-  if (!['parent', 'teacher', 'admin'].includes(role)) redirect(getRoleHomePath(role as any));
   const hasUnread = items.some((n: any) => !n.isRead);
 
   return (

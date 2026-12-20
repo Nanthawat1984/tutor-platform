@@ -1,4 +1,3 @@
-import { requireRole } from '@/lib/auth/guards';
 import { requireSessionUser } from '@/lib/auth/session';
 import { getSessionDatabase } from '@/lib/auth/session-db';
 import { getRoleHomePath } from '@/lib/auth/role-routes';
@@ -11,11 +10,8 @@ export const metadata: Metadata = {
 };
 
 export default async function TeacherLayout({ children }: { children: React.ReactNode }) {
-  if (getSessionDatabase()) {
-    const session = await requireSessionUser();
-    if (session.role !== 'teacher') redirect(getRoleHomePath(session.role));
-  } else {
-    await requireRole(['teacher']);
-  }
+  if (!getSessionDatabase()) redirect('/login');
+  const session = await requireSessionUser();
+  if (session.role !== 'teacher') redirect(getRoleHomePath(session.role));
   return <><FinancialEnvironmentBanner/>{children}</>;
 }

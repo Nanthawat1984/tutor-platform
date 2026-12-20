@@ -3,7 +3,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FirebaseError } from 'firebase/app';
 import { Mail } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -15,17 +14,26 @@ import { consumePendingProfileSetup, getPostLoginPath, getPostRegistrationPath, 
 import { classifyPasswordResetError } from '@/lib/auth/password-reset';
 import { normalizeLoginIdentifier } from '@/lib/auth/admin-login';
 
+function getErrorCode(error: unknown): string | null {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : null;
+  }
+  return null;
+}
+
 function getAuthErrorMessage(error: unknown) {
-  if (error instanceof FirebaseError) {
-    if (error.code.startsWith('auth/requests-from-referer-')) {
+  const errorCode = getErrorCode(error);
+  if (errorCode) {
+    if (errorCode.startsWith('auth/requests-from-referer-')) {
       return 'โดเมนนี้ยังไม่ได้รับอนุญาตใน Firebase API Key กรุณาเพิ่ม tutorfinder.pilotai.space ใน HTTP referrers แล้วลองใหม่';
     }
-    if (error.code === 'auth/popup-closed-by-user') return 'คุณปิดหน้าต่าง Google ก่อนเข้าสู่ระบบ';
-    if (error.code === 'auth/popup-blocked') return 'เบราว์เซอร์บล็อกหน้าต่าง Google กรุณาอนุญาต popup แล้วลองอีกครั้ง';
-    if (error.code === 'auth/account-exists-with-different-credential') return 'อีเมลนี้เคยสมัครด้วยวิธีอื่นแล้ว กรุณาเข้าสู่ระบบด้วยวิธีเดิม';
-    if (error.code === 'auth/invalid-email') return 'กรุณากรอกอีเมลหรือ ID ผู้ดูแลระบบให้ถูกต้อง';
-    if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
-    if (error.code === 'auth/user-not-found') return 'ไม่พบบัญชีผู้ใช้นี้';
+    if (errorCode === 'auth/popup-closed-by-user') return 'คุณปิดหน้าต่าง Google ก่อนเข้าสู่ระบบ';
+    if (errorCode === 'auth/popup-blocked') return 'เบราว์เซอร์บล็อกหน้าต่าง Google กรุณาอนุญาต popup แล้วลองอีกครั้ง';
+    if (errorCode === 'auth/account-exists-with-different-credential') return 'อีเมลนี้เคยสมัครด้วยวิธีอื่นแล้ว กรุณาเข้าสู่ระบบด้วยวิธีเดิม';
+    if (errorCode === 'auth/invalid-email') return 'กรุณากรอกอีเมลหรือ ID ผู้ดูแลระบบให้ถูกต้อง';
+    if (errorCode === 'auth/invalid-credential' || errorCode === 'auth/wrong-password') return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+    if (errorCode === 'auth/user-not-found') return 'ไม่พบบัญชีผู้ใช้นี้';
   }
   if (error instanceof Error) {
     if (error.message === 'consent_required') return 'กรุณาอ่านและยอมรับข้อตกลงก่อนดำเนินการต่อ';

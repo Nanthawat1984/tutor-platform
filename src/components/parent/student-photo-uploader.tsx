@@ -20,34 +20,9 @@ export function StudentPhotoUploader({ parentId, studentId, initialPath, authMod
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [authReady, setAuthReady] = useState(authMode === 'd1');
-  const [authUid, setAuthUid] = useState<string | null>(authMode === 'd1' ? parentId : null);
+  const [authReady] = useState(true);
+  const [authUid] = useState<string | null>(parentId);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (authMode === 'd1') {
-      setAuthUid(parentId);
-      setAuthReady(true);
-      return;
-    }
-    let cancelled = false;
-    let unsubscribe = () => {};
-    void Promise.all([import('firebase/auth'), import('@/lib/firebase/client')])
-      .then(([firebaseAuth, firebaseClient]) => {
-        if (cancelled) return;
-        unsubscribe = firebaseAuth.onAuthStateChanged(firebaseClient.getFirebaseAuth(), (user) => {
-          setAuthUid(user?.uid || null);
-          setAuthReady(true);
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAuthUid(null);
-          setAuthReady(true);
-        }
-      });
-    return () => { cancelled = true; unsubscribe(); };
-  }, [authMode, parentId]);
 
   useEffect(() => () => {
     if (localPreview) URL.revokeObjectURL(localPreview);
@@ -75,14 +50,6 @@ export function StudentPhotoUploader({ parentId, studentId, initialPath, authMod
 
     setUploading(true);
     try {
-      if (authMode === 'firebase') {
-        const { getFirebaseAuth } = await import('@/lib/firebase/client');
-        const auth = getFirebaseAuth();
-        if (!auth.currentUser || auth.currentUser.uid !== parentId) {
-          throw new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ปกครองเจ้าของโปรไฟล์');
-        }
-      }
-
       const uploadForm = new FormData();
       uploadForm.append('file', file);
       const response = await fetch(`/api/students/${encodeURIComponent(studentId)}/photo`, {

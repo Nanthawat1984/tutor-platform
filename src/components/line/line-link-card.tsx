@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import liff from '@line/liff';
-import type { User } from 'firebase/auth';
 import { getLineClientConfig } from '@/lib/line/config';
 import { Button } from '@/components/ui/button';
 
@@ -12,36 +11,6 @@ interface LineLinkCardProps {
   handoffPath?: string;
   authMode?: 'firebase' | 'd1';
   liffIdOverride?: string;
-}
-
-async function waitForFirebaseUser(): Promise<User | null> {
-  const [{ onAuthStateChanged }, { getFirebaseAuth }] = await Promise.all([
-    import('firebase/auth'),
-    import('@/lib/firebase/client'),
-  ]);
-  const auth = getFirebaseAuth();
-  if (auth.currentUser) return Promise.resolve(auth.currentUser);
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let unsubscribe = () => {};
-    let timeoutId: number | null = null;
-    const finish = (user: User | null) => {
-      if (settled) return;
-      settled = true;
-      unsubscribe();
-      if (timeoutId !== null) window.clearTimeout(timeoutId);
-      resolve(user);
-    };
-    unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) finish(user);
-    });
-    if (settled) {
-      unsubscribe();
-    } else {
-      timeoutId = window.setTimeout(() => finish(auth.currentUser), 5000);
-    }
-  });
 }
 
 export function LineLinkCard({
@@ -104,14 +73,6 @@ export function LineLinkCard({
       }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authMode === 'firebase') {
-        const firebaseUser = await waitForFirebaseUser();
-        const firebaseToken = await firebaseUser?.getIdToken();
-        if (!firebaseToken) {
-          throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบก่อนเชื่อม LINE');
-        }
-        headers.Authorization = `Bearer ${firebaseToken}`;
-      }
 
       const response = await fetch('/api/line/link', {
         method: 'POST',
@@ -134,7 +95,7 @@ export function LineLinkCard({
     } finally {
       setBusy(false);
     }
-  }, [authMode, finishAndReturn, handoffPath, liffId]);
+  }, [finishAndReturn, handoffPath, liffId]);
 
   useEffect(() => {
     if (autoLink && !initialLinked && linkable) void linkLine();
@@ -145,14 +106,6 @@ export function LineLinkCard({
     setError('');
     try {
       const headers: Record<string, string> = {};
-      if (authMode === 'firebase') {
-        const { getFirebaseAuth } = await import('@/lib/firebase/client');
-        const firebaseToken = await getFirebaseAuth().currentUser?.getIdToken();
-        if (!firebaseToken) {
-          throw new Error('กรุณาเปิด TutorPlatform ใน Chrome หรือ Safari และเข้าสู่ระบบก่อนดำเนินการ');
-        }
-        headers.Authorization = `Bearer ${firebaseToken}`;
-      }
       const response = await fetch('/api/line/unlink', {
         method: 'POST',
         headers,

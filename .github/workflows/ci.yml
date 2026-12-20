@@ -27,10 +27,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # job นี้ติดตั้งแค่ dependency ของแอป (root) — functions/ เป็นโปรเจกต์ npm แยก
-      # และยังไม่ได้ npm ci ใน job นี้ ถ้าเรียก typecheck:all จะ fail ว่า
-      # หา module 'firebase-functions/v1' ไม่เจอ
-      # ฝั่ง functions ถูก typecheck อยู่แล้วใน job functions (npm run build = tsc)
       - run: pnpm typecheck
       # เรียก pnpm test แทนการ hardcode รายชื่อไฟล์ — เดิมลิสต์ไม่ครอบคลุมไฟล์ที่เพิ่มมาใหม่
       # ทำให้เทสต์ผ่านบนเครื่องแต่ไม่เคยรันบน CI
@@ -45,21 +41,4 @@ jobs:
       - run: node scripts/verify-line-link.cjs
       - run: node scripts/verify-line-webhook.cjs
       - run: node scripts/verify-line-oa.cjs
-      - run: node scripts/verify-firestore-indexes.cjs
-      - run: pnpm build
-
-  functions:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: functions
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: functions/package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
+      - run: pnpm build:vinext

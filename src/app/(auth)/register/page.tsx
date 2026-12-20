@@ -3,7 +3,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FirebaseError } from 'firebase/app';
 import { GraduationCap, Sparkles } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -17,13 +16,14 @@ import { PRIVACY_VERSION, TERMS_VERSION, type RegistrationConsent } from '@/lib/
 type RegisterRole = SelectableRole;
 
 function getAuthErrorMessage(error: unknown) {
-  if (error instanceof FirebaseError) {
-    if (error.code === 'auth/email-already-in-use') return 'อีเมลนี้ถูกใช้สมัครแล้ว กรุณาเข้าสู่ระบบ';
-    if (error.code === 'auth/weak-password') return 'รหัสผ่านไม่ปลอดภัยพอ กรุณาใช้อย่างน้อย 8 ตัวอักษร';
-    if (error.code === 'auth/popup-closed-by-user') return 'คุณปิดหน้าต่าง Google ก่อนสมัครสำเร็จ';
-    if (error.code === 'auth/popup-blocked') return 'เบราว์เซอร์บล็อกหน้าต่าง Google กรุณาอนุญาต popup แล้วลองอีกครั้ง';
-    if (error.code === 'auth/account-exists-with-different-credential') return 'อีเมลนี้เคยสมัครด้วยวิธีอื่นแล้ว กรุณาเข้าสู่ระบบด้วยวิธีเดิม';
-  }
+  const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : '';
+  if (code === 'auth/email-already-in-use') return 'อีเมลนี้ถูกใช้สมัครแล้ว กรุณาเข้าสู่ระบบ';
+  if (code === 'auth/weak-password') return 'รหัสผ่านไม่ปลอดภัยพอ กรุณาใช้อย่างน้อย 8 ตัวอักษร';
+  if (code === 'auth/popup-closed-by-user') return 'คุณปิดหน้าต่าง Google ก่อนสมัครสำเร็จ';
+  if (code === 'auth/popup-blocked') return 'เบราว์เซอร์บล็อกหน้าต่าง Google กรุณาอนุญาต popup แล้วลองอีกครั้ง';
+  if (code === 'auth/account-exists-with-different-credential') return 'อีเมลนี้เคยสมัครด้วยวิธีอื่นแล้ว กรุณาเข้าสู่ระบบด้วยวิธีเดิม';
   if (error instanceof Error) {
     if (error.message === 'consent_required') return 'กรุณาอ่านและยอมรับข้อตกลงผู้ใช้บริการและนโยบายความเป็นส่วนตัวก่อนสมัคร';
     if (error.message === 'profile-create-failed') return 'สร้างโปรไฟล์ผู้ใช้ไม่สำเร็จ กรุณาลองเข้าสู่ระบบด้วยบัญชีเดิมอีกครั้ง';

@@ -98,36 +98,11 @@ function ParentDashboardView({
 export default async function ParentDashboard() {
   const session = await requireSessionUser();
   const d1 = getSessionDatabase();
-
-  if (d1) {
-    if (session.role !== 'parent') redirect('/dashboard');
-    const data = await getD1ParentDashboard(d1, session.uid);
-    const announcements = await listD1ActiveAnnouncements(d1, 'parent');
-    return <ParentDashboardView session={session} bookings={data.bookings} announcements={announcements} />;
-  }
-
-  const { getServerDb } = await import('@/lib/firebase/server');
-  const { COLLECTIONS } = await import('@/types/firestore');
-  const { requireRole } = await import('@/lib/auth/guards');
-  const { getActiveAnnouncements } = await import('@/lib/announcements');
-  const db = getServerDb();
-  if (!db) return redirect('/login');
-  const current = await requireRole(['parent']);
-
-  const bookingsSnap = await db.collection(COLLECTIONS.BOOKINGS).where('parentId', '==', current.session.uid).limit(10).get();
-  let announcements: any[] = [];
-  try {
-    announcements = await getActiveAnnouncements(db, 'parent');
-  } catch (error) {
-    console.error('[dashboard] failed to load announcements:', error instanceof Error ? error.message : error);
-  }
-
-  const bookings = bookingsSnap.docs
-    .map((doc: any) => ({ id: doc.id, ...doc.data() }))
-    .sort((a: any, b: any) => String(b.bookingDate || '').localeCompare(String(a.bookingDate || '')))
-    .slice(0, 10) as DashboardBooking[];
-
-  return <ParentDashboardView session={current.session} bookings={bookings} announcements={announcements} />;
+  if (!d1) return redirect('/login');
+  if (session.role !== 'parent') redirect('/dashboard');
+  const data = await getD1ParentDashboard(d1, session.uid);
+  const announcements = await listD1ActiveAnnouncements(d1, 'parent');
+  return <ParentDashboardView session={session} bookings={data.bookings} announcements={announcements} />;
 }
 
 export const dynamic = 'force-dynamic';

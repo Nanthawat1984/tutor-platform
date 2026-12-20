@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { DashboardLayout } from '@/components/layout/dashboard';
 import { ADMIN_NAV_ITEMS } from '@/components/layout/nav';
-import { requireAdmin } from '@/lib/auth/guards';
 import { getSessionDatabase } from '@/lib/auth/session-db';
 import { requireSessionUser } from '@/lib/auth/session';
 import { getD1CompanyProfile, updateD1CompanyProfile } from '@/lib/tax/d1-profiles';
@@ -56,30 +55,6 @@ async function saveD1CompanyAction(formData: FormData) {
   redirect(result.ok ? '/admin/company?saved=1' : '/admin/company?error=invalid');
 }
 
-async function saveFirebaseCompanyAction(formData: FormData) {
-  'use server';
-  const { requireAdmin: requireFirebaseAdmin } = await import('@/lib/auth/guards');
-  const { db, session: admin } = await requireFirebaseAdmin();
-  const name = String(formData.get('name') || '').trim().slice(0, 120);
-  const taxId = String(formData.get('taxId') || '').replace(/\D/g, '').slice(0, 13);
-  const branch = String(formData.get('branch') || '').trim().slice(0, 60) || 'สำนักงานใหญ่';
-  const address = companyAddress(formData);
-  if (!name || (taxId && taxId.length !== 13) || (address.postcode && address.postcode.length !== 5)) {
-    redirect('/admin/company?error=invalid');
-  }
-  const { FieldValue } = await import('firebase-admin/firestore');
-  const { logEvent } = await import('@/lib/log');
-  await db!.collection('settings').doc('company').set({
-    name, taxId: taxId || null, address: address.address || null, branch,
-    addrNo: address.addrNo || null, subdistrict: address.subdistrict || null, district: address.district || null,
-    province: address.province || null, postcode: address.postcode || null,
-    updatedBy: admin.uid,
-    updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
-  logEvent('info', 'company_settings_updated', {});
-  redirect('/admin/company?saved=1');
-}
-
 function CompanyForm({
   values,
   action,
@@ -120,16 +95,10 @@ function CompanyForm({
 export default async function AdminCompanyPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
   const params = await searchParams;
   const d1 = getSessionDatabase();
-  if (d1) {
-    const session = await requireSessionUser();
-    if (session.role !== 'admin') redirect(session.role === 'parent' ? '/my-bookings' : '/dashboard');
-    return <CompanyForm values={await getD1CompanyProfile(d1)} action={saveD1CompanyAction} userName={session.displayName || 'Admin'} saved={params.saved === '1'} error={params.error} />;
-  }
-  const { db, session } = await requireAdmin();
-  if (!db) return redirect('/login');
-  const snap = await db.collection('settings').doc('company').get();
-  const settings = snap.exists ? snap.data() as CompanyFormValues : {};
-  return <CompanyForm values={settings} action={saveFirebaseCompanyAction} userName={session.displayName || 'Admin'} saved={params.saved === '1'} error={params.error} />;
+  if (!d1) redirect('/login');
+  const session = await requireSessionUser();
+  if (session.role !== 'admin') redirect(session.role === 'parent' ? '/my-bookings' : '/dashboard');
+  return <CompanyForm values={await getD1CompanyProfile(d1)} action={saveD1CompanyAction} userName={session.displayName || 'Admin'} saved={params.saved === '1'} error={params.error} />;
 }
 
 export const dynamic = 'force-dynamic';

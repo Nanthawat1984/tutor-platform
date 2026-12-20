@@ -51,16 +51,9 @@ export default async function AdminCouponsPage({
 }) {
   const session = await requireSessionUser();
   const d1 = getSessionDatabase();
-  let all: any[];
-  if (d1) {
-    if (session.role !== 'admin') redirect('/dashboard');
-    all = await listD1Coupons(d1);
-  } else {
-    const { requireAdmin } = await import('@/lib/auth/guards');
-    const { db } = await requireAdmin();
-    const snap = await db.collection('coupons').limit(300).get();
-    all = snap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
-  }
+  if (!d1) redirect('/login');
+  if (session.role !== 'admin') redirect('/dashboard');
+  const all: any[] = await listD1Coupons(d1);
   const params = await searchParams;
   const filter = FILTERS.some((f) => f.value === params.filter) ? params.filter! : '';
 
@@ -93,15 +86,9 @@ export default async function AdminCouponsPage({
         usageLimit: Number(formData.get('usageLimit')) || null,
         validDays: Number(formData.get('validDays')) || null,
       } as const;
-      if (actionD1) {
-        if (current.role !== 'admin') redirect('/dashboard');
-        createdId = (await createD1Coupon(actionD1, input)).id;
-      } else {
-        const { requireAdmin } = await import('@/lib/auth/guards');
-        const { createCoupon } = await import('@/lib/coupons');
-        const { db: dbRef } = await requireAdmin();
-        createdId = (await createCoupon(dbRef, input)).id;
-      }
+      if (!actionD1) redirect('/login');
+      if (current.role !== 'admin') redirect('/dashboard');
+      createdId = (await createD1Coupon(actionD1, input)).id;
     } catch (error) {
       const code = error instanceof Error ? error.message : 'create_failed';
       redirect(`/admin/coupons?error=${encodeURIComponent(code === 'code_taken' || code.startsWith('invalid_') ? code : 'create_failed')}`);
@@ -116,16 +103,10 @@ export default async function AdminCouponsPage({
     const couponId = String(formData.get('couponId') || '');
     const nextActive = String(formData.get('nextActive') || '') === 'true';
     if (!couponId) return;
-    if (actionD1) {
-      if (current.role !== 'admin') redirect('/dashboard');
-      const updated = await setD1CouponActive(actionD1, couponId, nextActive);
-      if (!updated.ok) redirect('/admin/coupons?error=create_failed');
-    } else {
-      const { requireAdmin } = await import('@/lib/auth/guards');
-      const { setCouponActive } = await import('@/lib/coupons');
-      const { db: dbRef } = await requireAdmin();
-      await setCouponActive(dbRef, couponId, nextActive);
-    }
+    if (!actionD1) redirect('/login');
+    if (current.role !== 'admin') redirect('/dashboard');
+    const updated = await setD1CouponActive(actionD1, couponId, nextActive);
+    if (!updated.ok) redirect('/admin/coupons?error=create_failed');
     redirect(`/admin/coupons?filter=${encodeURIComponent(filter)}&toggled=1`);
   }
 

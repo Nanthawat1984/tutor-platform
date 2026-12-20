@@ -1,5 +1,4 @@
 import { redirect } from 'next/navigation';
-import Link from 'next/link';
 import { GraduationCap, School, StickyNote, Users } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -10,63 +9,13 @@ import { requireSessionUser } from '@/lib/auth/session';
 import { getSessionDatabase } from '@/lib/auth/session-db';
 import { listD1TeacherStudents, type D1TeacherStudent } from '@/lib/students/d1';
 
-type TeacherStudent = {
-  id: string;
-  name: string;
-  level: string | null;
-  school: string | null;
-  notes: string | null;
-  photoPath: string | null;
-  courseTitle: string;
-  lastSession: string | null;
-};
-
 export default async function StudentsPage() {
-  const session = await requireSessionUser();
-  const teacherId = session.uid;
   const d1 = getSessionDatabase();
-  let students: TeacherStudent[];
-  if (d1) {
-    if (session.role !== 'teacher') redirect(session.role === 'parent' ? '/my-bookings' : '/admin/dashboard');
-    students = await listD1TeacherStudents(d1, teacherId) as D1TeacherStudent[];
-  } else {
-    const { getServerDb } = await import('@/lib/firebase/server');
-    const { COLLECTIONS } = await import('@/types/firestore');
-    const db = getServerDb();
-    if (!db) return redirect('/login');
-
-    const bookingsSnap = await db.collection(COLLECTIONS.BOOKINGS)
-      .where('teacherId', '==', teacherId)
-      .where('status', 'in', ['confirmed', 'completed'])
-      .orderBy('studentName')
-      .get();
-    const bookings = bookingsSnap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
-    const byStudent: Record<string, any> = {};
-    bookings.forEach((booking: any) => {
-      const key = booking.studentId || booking.studentName || 'ไม่ระบุ';
-      if (!byStudent[key] || String(booking.bookingDate) > String(byStudent[key].bookingDate)) {
-        byStudent[key] = booking;
-      }
-    });
-    const studentRefs = Object.values(byStudent)
-      .filter((booking: any) => booking.studentId)
-      .map((booking: any) => db.collection(COLLECTIONS.STUDENTS).doc(booking.studentId));
-    const studentSnaps = studentRefs.length ? await db.getAll(...studentRefs) : [];
-    const studentMap = new Map(studentSnaps.filter((student) => student.exists).map((student) => [student.id, student.data()]));
-    students = Object.entries(byStudent).map(([key, booking]: [string, any]) => {
-      const student = booking.studentId ? studentMap.get(booking.studentId) as any : null;
-      return {
-        id: booking.studentId || key,
-        name: student?.name || booking.studentName || 'ไม่ระบุ',
-        level: student?.level || booking.studentLevel || null,
-        school: student?.school || null,
-        notes: student?.notes || null,
-        photoPath: typeof student?.photoPath === 'string' ? student.photoPath : null,
-        courseTitle: booking.courseTitle || '',
-        lastSession: booking.bookingDate || null,
-      };
-    });
-  }
+  if (!d1) redirect('/login');
+  const session = await requireSessionUser();
+  if (session.role !== 'teacher') redirect(session.role === 'parent' ? '/my-bookings' : '/admin/dashboard');
+  const teacherId = session.uid;
+  const students = await listD1TeacherStudents(d1, teacherId) as D1TeacherStudent[];
 
   return (
     <DashboardLayout
@@ -88,7 +37,7 @@ export default async function StudentsPage() {
             <Card key={student.id} hoverable className="flex flex-col">
               <div className="flex items-start gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-100 to-rose-100 font-bold text-pink-700">
-                    {student.photoPath ? (
+                  {student.photoPath ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`/api/students/${encodeURIComponent(student.id)}/photo`}

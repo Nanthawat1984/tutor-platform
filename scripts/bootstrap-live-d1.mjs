@@ -36,7 +36,12 @@ function buildLiveSeedSql() {
   if (!beforeTriggers.includes("VALUES(1,'sandbox')")) {
     throw new Error('unexpected_0087_seed_format');
   }
-  return beforeTriggers.replace("VALUES(1,'sandbox')", "VALUES(1,'live')").trim();
+  return beforeTriggers
+    .replace("VALUES(1,'sandbox')", "VALUES(1,'live')")
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n')
+    .trim();
 }
 
 function listSchemaObjects(db) {

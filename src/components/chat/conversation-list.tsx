@@ -1,70 +1,23 @@
 'use client';
 
-// รายการห้องคุย — ข้อความล่าสุดและตัวเลขค้างอัปเดตสดผ่าน onSnapshot
-// เซิร์ฟเวอร์เรนเดอร์รายการครั้งแรกไว้ให้ SEO/ความเร็ว ฝั่ง client ค่อยต่อให้สด
+// รายการห้องคุย — แสดงรายการจากเซิร์ฟเวอร์ (D1)
 
-import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { MessageCircle } from 'lucide-react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { getFirebaseDb } from '@/lib/firebase/client';
-import { useAuthReady } from '@/hooks/useChat';
-import { CONVERSATIONS_COLLECTION, type ConversationSummary } from '@/types/chat';
+import type { ConversationSummary } from '@/types/chat';
 import { listTimeLabel } from '@/lib/chat/format';
 import { getInitials } from '@/lib/utils';
-
-function toSummary(doc: any, viewerUid: string): ConversationSummary {
-  const data = doc.data();
-  const teacherSide = data.teacherId === viewerUid;
-  return {
-    id: doc.id,
-    parentId: data.parentId,
-    teacherId: data.teacherId,
-    otherId: teacherSide ? data.parentId : data.teacherId,
-    otherName: teacherSide ? data.parentName : data.teacherName,
-    otherPhotoURL: teacherSide ? data.parentPhotoURL : data.teacherPhotoURL,
-    otherRole: teacherSide ? 'parent' : 'teacher',
-    contextLabel: data.contextLabel || null,
-    bookingId: data.bookingId || null,
-    lastMessageText: data.lastMessageText || '',
-    lastMessageType: data.lastMessageType || 'text',
-    lastMessageAt: data.lastMessageAt?.toMillis?.() ?? null,
-    lastSenderId: data.lastSenderId ?? null,
-    unread: Number(teacherSide ? data.unreadTeacher : data.unreadParent) || 0,
-  };
-}
 
 export default function ConversationList({
   initial,
   viewerUid,
-  dataSource = 'firebase',
+  dataSource: _dataSource = 'd1',
 }: {
   initial: ConversationSummary[];
   viewerUid: string;
   dataSource?: 'firebase' | 'd1';
 }) {
-  const { ready } = useAuthReady();
-  const [live, setLive] = useState<ConversationSummary[] | null>(null);
-
-  useEffect(() => {
-    if (dataSource === 'd1' || !ready) return;
-    const db = getFirebaseDb();
-    const q = query(
-      collection(db, CONVERSATIONS_COLLECTION),
-      where('participantIds', 'array-contains', viewerUid),
-    );
-    return onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs.map((d) => toSummary(d, viewerUid));
-        items.sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0));
-        setLive(items);
-      },
-      () => setLive(null), // ใช้ข้อมูลจากเซิร์ฟเวอร์ต่อ
-    );
-  }, [dataSource, ready, viewerUid]);
-
-  const items = useMemo(() => live ?? initial, [live, initial]);
+  const items = initial;
 
   if (items.length === 0) {
     return (

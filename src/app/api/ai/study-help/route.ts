@@ -93,47 +93,8 @@ export async function POST(request: Request) {
   if (!reportId || reportId.length > 128) return NextResponse.json({ error: 'missing_report_id' }, { status: 400 });
 
   const d1 = getSessionDatabase();
-  if (d1) return generateD1StudyHelp(d1, reportId, session.uid);
-
-  const { getServerDb } = await import('@/lib/firebase/server');
-  const { COLLECTIONS } = await import('@/types/firestore');
-  const { FieldValue } = await import('firebase-admin/firestore');
-  const db = getServerDb();
-  if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
-
-  const ref = db.collection(COLLECTIONS.SESSION_REPORTS).doc(reportId);
-  const snap = await ref.get();
-  if (!snap.exists) return NextResponse.json({ error: 'report_not_found' }, { status: 404 });
-  const report = snap.data() as Record<string, unknown>;
-  if (report.teacherId !== session.uid) {
-    logEvent('warn', 'ai_study_help_forbidden', { reportId });
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
-  if (typeof report.aiExplanation === 'string' && report.aiExplanation) {
-    return cachedStudyHelp(report.aiExplanation, Array.isArray(report.aiPracticeSteps) ? report.aiPracticeSteps : []);
-  }
-
-  try {
-    const result = await generateStudyHelp({
-      topicsCovered: typeof report.topicsCovered === 'string' ? report.topicsCovered : null,
-      homework: typeof report.homework === 'string' ? report.homework : null,
-      score: typeof report.score === 'number' ? report.score : null,
-      notes: typeof report.notes === 'string' ? report.notes : null,
-      studentLevel: typeof report.studentLevel === 'string' ? report.studentLevel : null,
-      courseTitle: typeof report.courseTitle === 'string' ? report.courseTitle : null,
-    });
-    await ref.update({
-      aiExplanation: result.explanation,
-      aiPracticeSteps: result.practiceSteps,
-      aiModel: result.model,
-      aiGeneratedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    logEvent('info', 'ai_study_help_generated', { reportId });
-    return NextResponse.json({ ok: true, cached: false, ...result });
-  } catch (error) {
-    return studyHelpError(error, reportId);
-  }
+  if (!d1) return NextResponse.json({ error: 'database_unavailable' }, { status: 503 });
+  return generateD1StudyHelp(d1, reportId, session.uid);
 }
 
 export const runtime = 'nodejs';

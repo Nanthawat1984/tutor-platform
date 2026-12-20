@@ -5,91 +5,68 @@ const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const exists = (file) => fs.existsSync(path.join(root, file));
 
-const rules = read('firestore.rules');
+const migration = read('cloudflare/migrations/0026_line_d1.sql');
 const link = read('src/app/api/line/link/route.ts');
-const outbox = read('functions/src/line/outbox.ts');
-const config = read('functions/src/line/config.ts');
-const webhook = read('functions/src/index.ts');
-const appHosting = read('apphosting.yaml');
+const d1Outbox = read('src/lib/line/d1-outbox.ts');
+const webhook = read('src/app/api/line/webhook/route.ts');
+const health = read('src/app/api/health/route.ts');
+const workerConfig = read('cloudflare.config.ts');
 const envExample = read('.env.example');
-const webOutbox = read('src/lib/line-outbox.ts');
 const webLineTypes = read('src/types/line.ts');
-const fnLineTypes = read('functions/src/line/types.ts');
-const clientConfig = read('src/lib/line/config.ts');
 const linkCard = read('src/components/line/line-link-card.tsx');
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function apphostingFlag(name) {
-  const match = appHosting.match(new RegExp(`variable:\\s*${name}\\s*\\n\\s+value:\\s*["']([^"']+)["']`));
+function workerConfigFlag(name) {
+  const match = workerConfig.match(new RegExp(`${name}:\\s*bindings\\.text\\(["']([^"']+)["']\\)`));
   return match ? match[1] : null;
 }
 
-// Unset must stay fail-closed, whatever the deployed value is.
-assert(config.includes("'false'"), 'LINE notifications must default to disabled when unset');
+// Unset must stay fail-closed in D1 outbox and client config.
+assert(d1Outbox.includes('if (!enabled || !accessToken) return 0'), 'LINE D1 outbox must default to disabled when unset or missing token');
 
-// Server and browser read different variables, so they can silently disagree:
-// the client would then show a link button that never delivers anything.
-// Both must be declared, and must carry the same value.
-const serverFlag = apphostingFlag('LINE_NOTIFICATIONS_ENABLED');
-const clientFlag = apphostingFlag('NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED');
-assert(serverFlag !== null, 'App Hosting must declare LINE_NOTIFICATIONS_ENABLED explicitly');
-assert(clientFlag !== null, 'App Hosting must declare NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED explicitly');
-assert(
-  serverFlag === clientFlag,
-  `LINE flag tiers disagree (server=${serverFlag}, client=${clientFlag}) — change both together`,
-);
-assert(['true', 'false'].includes(serverFlag), `LINE flag must be "true" or "false", got "${serverFlag}"`);
+// Server and browser read different variables, so if either is explicitly set in
+// cloudflare.config.ts both must be declared with the exact same value.
+const serverFlag = workerConfigFlag('LINE_NOTIFICATIONS_ENABLED');
+const clientFlag = workerConfigFlag('NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED');
+if (serverFlag !== null || clientFlag !== null) {
+  assert(serverFlag !== null, 'cloudflare.config.ts must declare LINE_NOTIFICATIONS_ENABLED when client flag is set');
+  assert(clientFlag !== null, 'cloudflare.config.ts must declare NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED when server flag is set');
+  assert(
+    serverFlag === clientFlag,
+    `LINE flag tiers disagree (server=${serverFlag}, client=${clientFlag}) — change both together`,
+  );
+  assert(['true', 'false'].includes(serverFlag), `LINE flag must be "true" or "false", got "${serverFlag}"`);
+}
 
 assert(link.includes('verifyLineIdToken'), 'LIFF link route must verify LINE tokens');
-assert(outbox.includes('createHash'), 'Outbox must derive deterministic IDs');
-assert(outbox.includes('lineNotificationOutbox'), 'Outbox collection must be explicit');
-assert(rules.includes('lineNotificationOutbox') && rules.includes('allow read, write: if false'), 'Outbox must be server-only');
-assert(rules.includes('lineUserId') && rules.includes('lineNotificationEnabled'), 'LINE identity fields must be protected by rules');
-assert(webhook.includes('verifyLineWebhookSignature'), 'Webhook signature verification must be wired');
+assert(link.includes("request.headers.get('Origin') !== request.nextUrl.origin"), 'LIFF link route must enforce same-origin requests');
+assert(link.includes('getSessionUser()'), 'LIFF link route must require an authenticated session');
+assert(migration.includes('CREATE TABLE line_outbox') && migration.includes('UNIQUE (recipient_id, event_type, entity_id)'), 'D1 outbox schema must enforce deterministic deduplication');
+assert(migration.includes('line_user_id') && migration.includes('line_notification_enabled') && migration.includes('accounts_line_user_unique'), 'D1 schema must model unique LINE identity and opt-in flag');
+assert(d1Outbox.includes('ON CONFLICT(recipient_id, event_type, entity_id) DO NOTHING'), 'D1 outbox enqueue must be idempotent');
+assert(d1Outbox.includes("a.disabled_at IS NULL AND a.line_notification_enabled = 1") && d1Outbox.includes('a.line_user_id = o.line_user_id'), 'D1 outbox dispatch must re-check active account and current LINE binding');
+assert(d1Outbox.includes("redirect: 'error'") && d1Outbox.includes('AbortSignal.timeout'), 'D1 outbox push must bound timeout and disallow redirects');
+assert(webhook.includes('validSignature(raw,') && webhook.includes('x-line-signature'), 'Webhook signature verification must be wired');
 assert(!linkCard.includes('LINE_CHANNEL_ACCESS_TOKEN'), 'Client must not contain LINE access token');
 
-// The stub superseded by functions/src/line/* and src/lib/line/* must not come back.
-// It carried the retired LINE Notify API and a non-constant-time signature compare.
+// Retired Firebase LINE stubs must stay deleted.
 assert(!exists('src/lib/line.ts'), 'Retired LINE stub src/lib/line.ts must stay deleted');
+assert(!exists('src/lib/line-outbox.ts'), 'Retired Firestore outbox src/lib/line-outbox.ts must stay deleted');
 
-// Next.js and Cloud Functions must agree on what the feature flag means — otherwise
-// LINE_NOTIFICATIONS_ENABLED=1 turns on delivery in one tier only.
+// All server tiers must agree on what the feature flag means.
 for (const value of ["'1'", "'true'", "'yes'", "'on'"]) {
-  assert(config.includes(value), `Functions flag parsing must accept ${value}`);
-  assert(
-    webOutbox.includes(value),
-    `Next.js outbox must parse the flag identically to Functions (missing ${value})`,
-  );
+  assert(d1Outbox.includes(value), `D1 outbox flag parsing must accept ${value}`);
+  assert(link.includes(value), `LINE link flag parsing must accept ${value}`);
+  assert(health.includes(value), `Health flag parsing must accept ${value}`);
 }
-assert(
-  !webOutbox.includes("LINE_NOTIFICATIONS_ENABLED === 'true'"),
-  'Exact-string flag comparison diverges from Functions readBoolean',
-);
 
-// Dedup must be atomic on both write paths or a retried trigger can double-send.
-assert(webOutbox.includes('runTransaction'), 'Next.js outbox dedup must run in a transaction');
-
-// Every eventType the app emits must exist in the shared union, or the outbox
-// writer is silently accepting typos.
+// Every eventType the app emits must exist in the shared union.
 assert(webLineTypes.includes('booking.rescheduled'), 'Shared event union must include booking.rescheduled');
-assert(fnLineTypes.includes('booking.rescheduled'), 'Functions event union must include booking.rescheduled');
-assert(
-  webOutbox.includes('lineEventType?: LineNotificationEvent'),
-  'notifyUser must type lineEventType against the union instead of a bare string',
-);
 
-// Public env the client actually reads must be declared, not left to a hardcoded fallback.
-assert(
-  appHosting.includes('NEXT_PUBLIC_LINE_OFFICIAL_ACCOUNT_ID'),
-  'NEXT_PUBLIC_LINE_OFFICIAL_ACCOUNT_ID must be declared in apphosting.yaml',
-);
-assert(
-  appHosting.includes('NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED'),
-  'NEXT_PUBLIC_LINE_NOTIFICATIONS_ENABLED must be declared in apphosting.yaml',
-);
+assert(workerConfig.includes('LINE_LIFF_ID'), 'cloudflare.config.ts must declare LINE_LIFF_ID');
 assert(envExample.includes('NEXT_PUBLIC_LINE_OFFICIAL_ACCOUNT_ID'), '.env.example must document the public OA id');
 assert(!linkCard.includes('@966mqfzj'), 'Client must not hardcode the LINE Official Account id');
 assert(!linkCard.includes('line.me/R/ti/p'), 'Client must build the add-friend link from config');

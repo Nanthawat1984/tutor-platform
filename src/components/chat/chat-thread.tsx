@@ -6,10 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, ChevronUp, Loader2, Send, WifiOff } from 'lucide-react';
-import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import MessageBubble, { type MessageStatus } from './message-bubble';
 import AudioRecorder, { type RecordedClip } from './audio-recorder';
-import { getFirebaseStorage } from '@/lib/firebase/client';
 import {
   useAuthReady,
   useConversationStream,
@@ -247,17 +245,9 @@ export default function ChatThread({
     nearBottomRef.current = true;
 
     try {
-      const fileRef = storageRef(getFirebaseStorage(), path);
-      await uploadBytes(fileRef, clip.blob, { contentType: clip.blob.type });
-      const url = await getDownloadURL(fileRef);
-      const withUrl: ChatMessage = {
-        ...optimistic,
-        audio: { ...optimistic.audio!, url },
-      };
-      setPending((prev) => prev.map((p) => (p.message.id === clientMsgId ? { ...p, message: withUrl } : p)));
-      await deliver(withUrl);
+      throw new Error('firebase_storage_disabled');
     } catch {
-      setNotice('ส่งเสียงไม่สำเร็จ — ตรวจสอบการเชื่อมต่อแล้วลองใหม่');
+      setNotice('อัปโหลดไฟล์เสียงผ่าน Firebase Storage ถูกปิดใช้งานแล้ว กรุณาใช้ห้องแชท D1');
       removePending(clientMsgId);
     } finally {
       setSendingAudio(false);

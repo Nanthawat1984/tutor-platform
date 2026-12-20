@@ -1,8 +1,6 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { getFirebaseStorage } from '@/lib/firebase/client';
 import { Camera, Loader2, Trash2, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -30,21 +28,8 @@ export function ProfilePhotoUploader({ userId, currentPhotoURL }: ProfilePhotoUp
       return;
     }
 
-    setUploading(true);
-    try {
-      const storage = getFirebaseStorage();
-      const ext = file.name.split('.').pop() || 'jpg';
-      const storageRef = ref(storage, `profile-photos/${userId}/photo-${Date.now()}.${ext}`);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
-      setPreviewUrl(url);
-      setSavedUrl(url);
-    } catch (uploadError) {
-      console.error('Photo upload failed:', uploadError);
-      setError('อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง');
-    } finally {
-      setUploading(false);
-    }
+    setUploading(false);
+    setError('อัปโหลดรูปผ่าน Firebase Storage ถูกปิดใช้งานแล้ว');
   }
 
   function handleRemove() {

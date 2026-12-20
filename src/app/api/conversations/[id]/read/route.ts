@@ -13,23 +13,9 @@ export async function POST(_request: Request, { params }: RouteContext) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const d1 = getSessionDatabase();
-  if (d1) {
-    const result = await markD1ConversationRead(d1, (await params).id, session.uid);
-    return result.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
-  const { getServerDb } = await import('@/lib/firebase/server');
-  const { conversationRef, requireParty } = await import('@/lib/chat/conversations');
-  const db = getServerDb();
-  if (!db) return NextResponse.json({ error: 'server_not_configured' }, { status: 500 });
-
-  const { id } = await params;
-  const conversation = await requireParty(db, id, session.uid);
-  if (!conversation) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-
-  const field = conversation.teacherId === session.uid ? 'unreadTeacher' : 'unreadParent';
-  await conversationRef(db, id).set({ [field]: 0 }, { merge: true });
-
-  return NextResponse.json({ ok: true });
+  if (!d1) return NextResponse.json({ error: 'database_unavailable' }, { status: 503 });
+  const result = await markD1ConversationRead(d1, (await params).id, session.uid);
+  return result.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'forbidden' }, { status: 403 });
 }
 
 export const runtime = 'nodejs';

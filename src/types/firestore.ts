@@ -43,7 +43,12 @@
 //   └── bookingId, parentId
 //   └── denormalized: amount, method, status
 
-import type { Timestamp, FieldValue } from 'firebase/firestore';
+export interface Timestamp {
+  seconds: number;
+  nanoseconds: number;
+  toDate(): Date;
+  toMillis(): number;
+}
 
 // =============================================
 // USER

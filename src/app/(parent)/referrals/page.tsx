@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { Gift, Sparkles, Users, Wallet } from 'lucide-react';
 import { DashboardLayout, EmptyState, SectionCard, StatCard } from '@/components/layout/dashboard';
-import { Card } from '@/components/ui/card';
 import { PARENT_NAV_ITEMS } from '@/components/layout/nav';
 import { Badge } from '@/components/ui/badge';
 import { formatCurrency, formatDate } from '@/lib/utils';
@@ -11,32 +10,14 @@ import { D1_REFERRAL_REWARD_BAHT, getD1ReferralSummary } from '@/lib/d1-promotio
 import ReferralShareCard from '@/components/parent/referral-share-card';
 import ReferralClaimForm from '@/components/parent/referral-claim-form';
 
-type ReferralSummaryView = {
-  code: string; total: number; pending: number; rewarded: number; earnedAmount: number;
-  entries: Array<{ id: string; email: string; status: 'pending' | 'rewarded'; rewardAmount: number; createdAt: number | null }>;
-};
-
-// /referrals — ชวนเพื่อน: โค้ดของฉัน + สถิติคนที่ใช้โค้ด + ใช้โค้ดของเพื่อน
-// ข้อมูลมาจาก getReferralSummary (server/Admin SDK) เพราะ firestore.rules
-// ปิดการอ่าน referrals จาก client ทั้งหมด
+// /referrals — ชวนเพื่อน: โค้ดของฉัน + สถิติคนที่ใช้โค้ด + ใช้โค้ดของเพื่อน (D1)
 export default async function ReferralsPage() {
   const session = await requireSessionUser();
   const d1 = getSessionDatabase();
-  let summary: ReferralSummaryView;
-  let referralRewardAmount = D1_REFERRAL_REWARD_BAHT;
-  if (d1) {
-    if (session.role !== 'parent') redirect('/dashboard');
-    summary = await getD1ReferralSummary(d1, session.uid);
-  } else {
-    const { getServerDb } = await import('@/lib/firebase/server');
-    const { requireRole } = await import('@/lib/auth/guards');
-    const { getReferralSummary, REFERRAL_REWARD_AMOUNT } = await import('@/lib/referrals');
-    const db = getServerDb();
-    if (!db) return redirect('/login');
-    const current = await requireRole(['parent']);
-    summary = await getReferralSummary(db, current.session.uid);
-    referralRewardAmount = REFERRAL_REWARD_AMOUNT;
-  }
+  if (!d1) return redirect('/login');
+  if (session.role !== 'parent') redirect('/dashboard');
+  const summary = await getD1ReferralSummary(d1, session.uid);
+  const referralRewardAmount = D1_REFERRAL_REWARD_BAHT;
 
   const STATS = [
     {

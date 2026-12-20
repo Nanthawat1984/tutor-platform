@@ -1,86 +1,24 @@
 'use client';
 
-// Realtime chat hooks — client อ่านข้อความผ่าน onSnapshot (ข้อความอีกฝั่งโผล่ทันที)
-// และเขียนแค่ presence ของตัวเอง (typing / lastSeen / lastRead)
-// การ "ส่งข้อความ" ยังวิ่งผ่าน API เพื่อกันสแปม นับโควตา และยิงแจ้งเตือน
+// Chat hooks — API-backed helpers for D1 conversations.
+// Realtime Firestore subscriptions were retired when migrating to Cloudflare D1.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-  type QuerySnapshot,
-  type DocumentData,
-} from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { connectEmulators, getFirebaseAuth, getFirebaseDb } from '@/lib/firebase/client';
-import {
-  CHAT_HEARTBEAT_MS,
-  CHAT_LIVE_WINDOW,
-  CHAT_ONLINE_WINDOW_MS,
-  CONVERSATIONS_COLLECTION,
-  MESSAGES_SUBCOLLECTION,
-  PRESENCE_SUBCOLLECTION,
   type ChatAudioExtension,
   type ChatMessage,
   type ChatMessageType,
-  type ChatPresence,
 } from '@/types/chat';
 
 const TYPING_IDLE_MS = 3_000;
-const READ_DEBOUNCE_MS = 1_200;
-
-function toMillis(value: unknown): number {
-  const millis = (value as any)?.toMillis?.();
-  if (typeof millis === 'number') return millis;
-  if (value instanceof Date) return value.getTime();
-  return 0;
-}
-
-function toMessage(id: string, conversationId: string, data: DocumentData): ChatMessage {
-  return {
-    id,
-    conversationId,
-    senderId: data.senderId,
-    senderRole: data.senderRole,
-    type: (data.type || 'text') as ChatMessageType,
-    text: data.text || '',
-    audio: data.audio || null,
-    clientMsgId: data.clientMsgId || id,
-    createdAt: toMillis(data.createdAt),
-  };
-}
 
 export function sortMessages(items: ChatMessage[]): ChatMessage[] {
   return [...items].sort((a, b) => (a.createdAt - b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** รอให้ Firebase Auth ฟื้น session จาก IndexedDB ก่อนยิง Firestore (สำคัญตอน refresh หน้า) */
+/** Firebase Auth is retired; return ready state without client SDK calls. */
 export function useAuthReady(): { uid: string | null; ready: boolean } {
-  const [uid, setUid] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    connectEmulators();
-    const auth = getFirebaseAuth();
-    if (auth.currentUser) {
-      setUid(auth.currentUser.uid);
-      setReady(true);
-      return;
-    }
-    return onAuthStateChanged(auth, (user) => {
-      setUid(user?.uid ?? null);
-      setReady(true);
-    });
-  }, []);
-
-  return { uid, ready };
+  return { uid: null, ready: true };
 }
 
 export interface ChatStreamState {
@@ -98,46 +36,16 @@ export interface ChatStreamState {
  */
 export function useConversationStream(
   conversationId: string,
-  uid: string | null,
+  _uid: string | null,
   initialMessages: ChatMessage[] = [],
 ): ChatStreamState {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
-  const [loading, setLoading] = useState(uid === null);
-  const [error, setError] = useState<string | null>(null);
-  const [offline, setOffline] = useState(false);
-
-  useEffect(() => {
-    if (!uid || !conversationId) return;
-
-    const db = getFirebaseDb();
-    const q = query(
-      collection(db, CONVERSATIONS_COLLECTION, conversationId, MESSAGES_SUBCOLLECTION),
-      orderBy('createdAt', 'desc'),
-      limit(CHAT_LIVE_WINDOW),
-    );
-
-    return onSnapshot(
-      q,
-      (snap: QuerySnapshot) => {
-        setMessages(sortMessages(snap.docs.map((d) => toMessage(d.id, conversationId, d.data()))));
-        setOffline(false);
-        setError(null);
-        setLoading(false);
-      },
-      () => {
-        // ฟังสดไม่ได้ (auth ยังไม่ฟื้น / เน็ตหลุด) — ยังแสดงประวัติจาก SSR ไปก่อน
-        setError('stream_failed');
-        setOffline(true);
-        setLoading(false);
-      },
-    );
-  }, [conversationId, uid]);
 
   useEffect(() => {
     setMessages(initialMessages);
   }, [conversationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { messages, loading, error, offline };
+  return { messages, loading: false, error: null, offline: false };
 }
 
 export interface OlderMessagesState {
@@ -198,88 +106,12 @@ const EMPTY_PRESENCE: PresenceState = {
  * "กำลังพิมพ์" แบบสองทาง พร้อมทำเครื่องหมายว่าอ่านถึงข้อความไหนแล้ว
  */
 export function usePresence(
-  conversationId: string,
-  uid: string | null,
-  otherId: string | null,
-  options: { typing: boolean; latestMessageAt: number | null; latestFromOther: boolean },
+  _conversationId: string,
+  _uid: string | null,
+  _otherId: string | null,
+  _options: { typing: boolean; latestMessageAt: number | null; latestFromOther: boolean },
 ): PresenceState {
-  const [state, setState] = useState<PresenceState>(EMPTY_PRESENCE);
-  const { typing, latestMessageAt, latestFromOther } = options;
-  const typingRef = useRef(typing);
-  typingRef.current = typing;
-
-  // ── อ่าน presence ของอีกฝั่ง
-  useEffect(() => {
-    if (!conversationId || !otherId) {
-      setState(EMPTY_PRESENCE);
-      return;
-    }
-    const db = getFirebaseDb();
-    const ref = doc(db, CONVERSATIONS_COLLECTION, conversationId, PRESENCE_SUBCOLLECTION, otherId);
-    return onSnapshot(
-      ref,
-      (snap) => {
-        if (!snap.exists()) {
-          setState(EMPTY_PRESENCE);
-          return;
-        }
-        const data = snap.data() as ChatPresence;
-        const lastSeenAt = toMillis(data.lastSeenAt);
-        setState({
-          otherTyping: Boolean(data.typing),
-          otherOnline: lastSeenAt > 0 && Date.now() - lastSeenAt < CHAT_ONLINE_WINDOW_MS,
-          otherLastSeenAt: lastSeenAt || null,
-          otherLastReadAt: toMillis(data.lastReadAt) || null,
-        });
-      },
-      () => setState(EMPTY_PRESENCE),
-    );
-  }, [conversationId, otherId]);
-
-  // ── heartbeat: ยืนยันว่ายังอยู่ในห้องคุย
-  useEffect(() => {
-    if (!uid || !conversationId) return;
-    const db = getFirebaseDb();
-    const ref = doc(db, CONVERSATIONS_COLLECTION, conversationId, PRESENCE_SUBCOLLECTION, uid);
-    const beat = () => {
-      setDoc(ref, { lastSeenAt: serverTimestamp() }, { merge: true }).catch(() => {
-        // presence เป็นข้อมูลเสริม — ล้มเหลวได้โดยไม่กระทบการแชท
-      });
-    };
-    beat();
-    const timer = setInterval(beat, CHAT_HEARTBEAT_MS);
-    return () => {
-      clearInterval(timer);
-      setDoc(ref, { typing: false, lastSeenAt: serverTimestamp() }, { merge: true }).catch(() => {});
-    };
-  }, [uid, conversationId]);
-
-  // ── สัญญาณกำลังพิมพ์
-  useEffect(() => {
-    if (!uid || !conversationId) return;
-    const db = getFirebaseDb();
-    const ref = doc(db, CONVERSATIONS_COLLECTION, conversationId, PRESENCE_SUBCOLLECTION, uid);
-    setDoc(ref, { typing }, { merge: true }).catch(() => {});
-  }, [uid, conversationId, typing]);
-
-  // ── ทักทายเมื่อข้อความใหม่ของอีกฝั่งเข้ามาบนหน้าจอที่มองเห็นจริง
-  useEffect(() => {
-    if (!uid || !conversationId || !latestMessageAt || !latestFromOther) return;
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-
-    const db = getFirebaseDb();
-    const ref = doc(db, CONVERSATIONS_COLLECTION, conversationId, PRESENCE_SUBCOLLECTION, uid);
-    setDoc(ref, { lastReadAt: serverTimestamp() }, { merge: true }).catch(() => {});
-
-    const timer = setTimeout(() => {
-      fetch(`/api/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'POST' })
-        .catch(() => {});
-    }, READ_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [uid, conversationId, latestMessageAt, latestFromOther]);
-
-  return state;
+  return EMPTY_PRESENCE;
 }
 
 export interface SendResult {
@@ -320,40 +152,9 @@ export function newClientMsgId(): string {
   return `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** ตัวเลขข้อความค้างรวมบนเมนู — ฟังสดจาก conversations ตัวเดียวกับหน้ารายการ */
-export function useUnreadTotal(uid: string | null): { total: number; loading: boolean } {
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!uid) {
-      setTotal(0);
-      setLoading(false);
-      return;
-    }
-    const db = getFirebaseDb();
-    const q = query(
-      collection(db, CONVERSATIONS_COLLECTION),
-      where('participantIds', 'array-contains', uid),
-    );
-
-    return onSnapshot(
-      q,
-      (snap) => {
-        setTotal(
-          snap.docs.reduce((sum, d) => {
-            const data = d.data();
-            const unread = data.teacherId === uid ? data.unreadTeacher : data.unreadParent;
-            return sum + (Number(unread) || 0);
-          }, 0),
-        );
-        setLoading(false);
-      },
-      () => setLoading(false),
-    );
-  }, [uid]);
-
-  return { total, loading };
+/** ตัวเลขข้อความค้างรวมบนเมนู — Firestore listener ถูกปิดใช้งานหลังย้ายไป D1 */
+export function useUnreadTotal(_uid: string | null): { total: number; loading: boolean } {
+  return { total: 0, loading: false };
 }
 
 /** เปิดห้องคุยกับครู (ฝั่งผู้ปกครอง) — เรียกซ้ำได้โดยได้ id เดิม */

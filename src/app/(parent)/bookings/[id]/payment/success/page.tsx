@@ -8,7 +8,6 @@ import { formatDate, formatTime } from '@/lib/utils';
 import { requireSessionUser } from '@/lib/auth/session';
 import { getSessionDatabase } from '@/lib/auth/session-db';
 import { getD1BookingDetails } from '@/lib/bookings/d1-booking-detail';
-import type { D1SessionDatabase } from '@/lib/auth/d1-session';
 import { PAYMENT_METHODS } from '@/lib/payments/config';
 import PaymentReceipt from '@/components/parent/payment-receipt';
 
@@ -32,62 +31,26 @@ export default async function PaymentSuccessPage({
   const { id: bookingId } = await params;
   const { paymentId } = await searchParams;
 
-  let booking: { studentName: string; courseTitle: string; bookingDate: string; startTime: string; totalPrice: number };
-  let payment: SuccessPayment | null = null;
   const d1 = getSessionDatabase();
+  if (!d1) return redirect('/login');
+  if (session.role !== 'parent') redirect('/bookings');
 
-  if (d1) {
-    if (session.role !== 'parent') redirect('/bookings');
-    const detail = await getD1BookingDetails(d1, { bookingId, uid: session.uid, role: 'parent' });
-    if (!detail) redirect('/bookings');
-    booking = detail;
+  const detail = await getD1BookingDetails(d1, { bookingId, uid: session.uid, role: 'parent' });
+  if (!detail) redirect('/bookings');
+  const booking = detail;
 
-    if (paymentId) {
-      const paymentRow = await d1.prepare(`SELECT id, receipt_number AS receiptNumber, method, status,
-        coalesce(nullif(gross_amount_satang, 0), amount_satang) AS amountSatang FROM payments
-        WHERE id = ? AND booking_id = ? AND parent_id = ?`)
-        .bind(paymentId, bookingId, session.uid)
-        .first() as { id: string; receiptNumber: string | null; method: string; status: string; amountSatang: number } | null;
-      if (paymentRow) {
-        payment = {
-          id: paymentRow.id, receiptNumber: paymentRow.receiptNumber || undefined,
-          method: paymentRow.method, status: paymentRow.status, amount: paymentRow.amountSatang / 100,
-        };
-      }
-    }
-  } else {
-    const { getServerDb } = await import('@/lib/firebase/server');
-    const { COLLECTIONS } = await import('@/types/firestore');
-    const db = getServerDb();
-    if (!db) return redirect('/login');
-
-    const bookingSnap = await db.collection(COLLECTIONS.BOOKINGS).doc(bookingId).get();
-    if (!bookingSnap.exists) redirect('/bookings');
-    const bookingData = bookingSnap.data() as Record<string, unknown>;
-    if (bookingData.parentId !== session.uid) redirect('/bookings');
-    booking = {
-      studentName: String(bookingData.studentName || ''),
-      courseTitle: String(bookingData.courseTitle || ''),
-      bookingDate: String(bookingData.bookingDate || ''),
-      startTime: String(bookingData.startTime || ''),
-      totalPrice: Number(bookingData.totalPrice) || 0,
-    };
-
-    if (paymentId) {
-      const paymentSnap = await db.collection(COLLECTIONS.PAYMENTS).doc(paymentId).get();
-      if (paymentSnap.exists) {
-        const paymentData = paymentSnap.data() as Record<string, unknown>;
-        if (paymentData.bookingId === bookingId && paymentData.parentId === session.uid) {
-          payment = {
-            id: paymentSnap.id,
-            receiptNumber: typeof paymentData.receiptNumber === 'string' ? paymentData.receiptNumber : undefined,
-            transactionId: typeof paymentData.transactionId === 'string' ? paymentData.transactionId : undefined,
-            method: typeof paymentData.method === 'string' ? paymentData.method : undefined,
-            amount: typeof paymentData.amount === 'number' ? paymentData.amount : undefined,
-            status: typeof paymentData.status === 'string' ? paymentData.status : undefined,
-          };
-        }
-      }
+  let payment: SuccessPayment | null = null;
+  if (paymentId) {
+    const paymentRow = await d1.prepare(`SELECT id, receipt_number AS receiptNumber, method, status,
+      coalesce(nullif(gross_amount_satang, 0), amount_satang) AS amountSatang FROM payments
+      WHERE id = ? AND booking_id = ? AND parent_id = ?`)
+      .bind(paymentId, bookingId, session.uid)
+      .first() as { id: string; receiptNumber: string | null; method: string; status: string; amountSatang: number } | null;
+    if (paymentRow) {
+      payment = {
+        id: paymentRow.id, receiptNumber: paymentRow.receiptNumber || undefined,
+        method: paymentRow.method, status: paymentRow.status, amount: paymentRow.amountSatang / 100,
+      };
     }
   }
 
@@ -107,10 +70,10 @@ export default async function PaymentSuccessPage({
         <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100">
           <CheckCircle2 className="h-11 w-11 text-emerald-600" />
         </div>
-          <h2 className="mt-5 text-2xl font-extrabold text-slate-900">
-            {paymentConfirmed ? 'ชำระเงินสำเร็จ 🎉' : paymentAwaitingReview ? 'รอตรวจสอบสลิป' : 'กำลังตรวจสอบการชำระเงิน'}
-          </h2>
-          <p className="mt-2 text-sm text-slate-500">
+        <h2 className="mt-5 text-2xl font-extrabold text-slate-900">
+          {paymentConfirmed ? 'ชำระเงินสำเร็จ 🎉' : paymentAwaitingReview ? 'รอตรวจสอบสลิป' : 'กำลังตรวจสอบการชำระเงิน'}
+        </h2>
+        <p className="mt-2 text-sm text-slate-500">
           {paymentConfirmed
             ? <>การจองเรียนของ <span className="font-bold text-slate-700">{booking.studentName}</span> ได้รับการยืนยันแล้ว</>
             : paymentAwaitingReview

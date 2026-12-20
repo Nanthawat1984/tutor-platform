@@ -171,12 +171,6 @@ export function DashboardLayout({
         <button
           onClick={async () => {
             await fetch('/api/auth/session', { method: 'DELETE' });
-            // Also sign out from Firebase client-side
-            try {
-              const { getFirebaseAuth } = await import('@/lib/firebase/client');
-              const { signOut } = await import('firebase/auth');
-              await signOut(getFirebaseAuth());
-            } catch { /* ignore */ }
             window.location.href = '/login';
           }}
           className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600"

@@ -1,10 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Upload, Check, X, Loader2 } from 'lucide-react';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { onAuthStateChanged } from 'firebase/auth';
-import { getFirebaseStorage, getFirebaseAuth } from '@/lib/firebase/client';
 
 interface KycUploaderProps {
   uid: string;
@@ -29,17 +26,8 @@ export default function KycFileUploader({ uid, fieldName, label, hint, initialUr
   const [path, setPath] = useState<string>('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [authReady, setAuthReady] = useState(false);
-  const [authUid, setAuthUid] = useState<string | null>(null);
-
-  // รอ auth restore — ป้องกันอัปโหลดแบบไม่มี token (403)
-  useEffect(() => {
-    const unsub = onAuthStateChanged(getFirebaseAuth(), (u) => {
-      setAuthUid(u?.uid ?? null);
-      setAuthReady(true);
-    });
-    return () => unsub();
-  }, []);
+  const [authReady] = useState(true);
+  const [authUid] = useState<string | null>(null);
 
   const usesAdminApi = folder === ADMIN_API_FOLDER;
 
@@ -60,12 +48,7 @@ export default function KycFileUploader({ uid, fieldName, label, hint, initialUr
         setPath(result.path || '');
         return;
       }
-      const auth = getFirebaseAuth();
-      const ext = file.name.split('.').pop() || 'jpg';
-      const storageRef = ref(getFirebaseStorage(), `${folder}/${uid}/${fieldName}-${Date.now()}.${ext}`);
-      await uploadBytes(storageRef, file);
-      const downloadUrl = await getDownloadURL(storageRef);
-      setUrl(downloadUrl);
+      throw new Error('อัปโหลดไฟล์ผ่าน Firebase Storage ถูกปิดใช้งานแล้ว กรุณาใช้ระบบอัปโหลด D1');
     } catch (err: any) {
       setError(err?.message || 'อัปโหลดไม่สำเร็จ');
     } finally {

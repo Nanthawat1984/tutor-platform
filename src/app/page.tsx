@@ -19,22 +19,8 @@ import { getD1PublicStats } from '@/lib/catalog/public-stats';
 async function getPublicStats() {
   try {
     const d1 = getSessionDatabase();
-    if (d1) return await getD1PublicStats(d1);
-
-    const { getServerDb } = await import('@/lib/firebase/server');
-    const { COLLECTIONS } = await import('@/types/firestore');
-    const db = getServerDb();
-    if (!db) return null;
-    const [teachersSnap, subjectsSnap, reviewsSnap] = await Promise.all([
-      db.collection(COLLECTIONS.TEACHERS).where('isActive', '==', true).count().get(),
-      db.collection(COLLECTIONS.SUBJECTS).where('isActive', '==', true).count().get(),
-      db.collection(COLLECTIONS.REVIEWS).where('isVisible', '==', true).count().get(),
-    ]);
-    const teachers = teachersSnap.data().count;
-    const subjects = subjectsSnap.data().count;
-    // นับเฉพาะข้อมูลจริง — ถ้ายังไม่มีข้อมูลเลยคืน null ให้ UI ซ่อนแถบสถิติ
-    if (teachers === 0 && subjects === 0) return null;
-    return { teachers, subjects, reviews: reviewsSnap.data().count };
+    if (!d1) return null;
+    return await getD1PublicStats(d1);
   } catch {
     return null;
   }
@@ -123,7 +109,7 @@ function StarSparkle({ className = '' }: { className?: string }) {
 
 export default async function HomePage() {
   const stats = await getPublicStats();
-  // ตัวเลขจริงจาก Firestore เท่านั้น — ถ้ายังไม่มีข้อมูลให้ซ่อนแถบสถิติ
+  // ตัวเลขจริงจาก D1 เท่านั้น — ถ้ายังไม่มีข้อมูลให้ซ่อนแถบสถิติ
   // แทนการโชว์ตัวเลข hardcode ที่พิสูจน์ไม่ได้
   const statItems = stats
     ? [

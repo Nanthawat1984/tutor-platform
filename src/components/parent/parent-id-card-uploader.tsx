@@ -1,10 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, FileImage, Loader2, Trash2, Upload, X } from 'lucide-react';
-import { deleteObject, ref, uploadBytes } from 'firebase/storage';
-import { onAuthStateChanged } from 'firebase/auth';
-import { getFirebaseAuth, getFirebaseStorage } from '@/lib/firebase/client';
 
 interface ParentIdCardUploaderProps {
   uid: string;
@@ -17,16 +14,8 @@ export function ParentIdCardUploader({ uid, initialPath }: ParentIdCardUploaderP
   const [path, setPath] = useState(initialPath || '');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [authReady, setAuthReady] = useState(false);
-  const [authUid, setAuthUid] = useState<string | null>(null);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
-      setAuthUid(user?.uid || null);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
+  const [authReady] = useState(true);
+  const [authUid] = useState<string | null>(uid);
 
   async function handleFile(file: File) {
     setError('');
@@ -39,38 +28,12 @@ export function ParentIdCardUploader({ uid, initialPath }: ParentIdCardUploaderP
       return;
     }
 
-    setUploading(true);
-    try {
-      const auth = getFirebaseAuth();
-      if (!auth.currentUser || auth.currentUser.uid !== uid) {
-        throw new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ปกครองเจ้าของโปรไฟล์');
-      }
-
-      const extension = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const storageRef = ref(getFirebaseStorage(), `parent-kyc/${uid}/id-card-${Date.now()}.${extension}`);
-      await uploadBytes(storageRef, file, {
-        contentType: file.type || 'application/octet-stream',
-      });
-      setPath(storageRef.fullPath);
-    } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'อัปโหลดบัตรประชาชนไม่สำเร็จ');
-    } finally {
-      setUploading(false);
-    }
+    setError('อัปโหลดบัตรประชาชนผ่าน Firebase Storage ถูกปิดใช้งานแล้ว');
   }
 
   async function removeFile() {
     if (!path) return;
-    setError('');
-    setUploading(true);
-    try {
-      await deleteObject(ref(getFirebaseStorage(), path));
-      setPath('');
-    } catch {
-      setError('ลบไฟล์ไม่สำเร็จ กรุณาลองอีกครั้ง');
-    } finally {
-      setUploading(false);
-    }
+    setError('ลบไฟล์ผ่าน Firebase Storage ถูกปิดใช้งานแล้ว');
   }
 
   const authMismatch = authReady && authUid !== uid;
