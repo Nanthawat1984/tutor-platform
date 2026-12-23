@@ -24,11 +24,17 @@ export function getLiffStatePath(search: string): string | null {
   if (!raw) return null;
   const path = raw.trim();
   if (!path.startsWith('/')) return null;
-  // `//host` และ `/\host` ถูกเบราว์เซอร์ตีความเป็น URL ข้ามโดเมนได้
+  // `//host` และ `/\host` รวมถึง ASCII control chars (`\t`, `\x00`, `\v`) ถูกเบราว์เซอร์ตีความเป็น URL ข้ามโดเมนได้
   if (path.startsWith('//') || path.startsWith('/\\')) return null;
-  if (/[\\\r\n]/.test(path)) return null;
+  if (/[\x00-\x1f\x7f\\]/.test(path)) return null;
   // เป้าหมายที่ยังมี liff.state อยู่ใน query จะทำให้ redirect วนซ้ำได้ — ปฏิเสธ
   if (path.includes('liff.state')) return null;
+  try {
+    const parsed = new URL(path, 'https://tutorfinder.invalid');
+    if (parsed.origin !== 'https://tutorfinder.invalid') return null;
+  } catch {
+    return null;
+  }
   return path;
 }
 

@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button';
 import { DashboardLayout } from '@/components/layout/dashboard';
 import { TEACHER_NAV_ITEMS } from '@/components/layout/nav';
 import { GraduationCap, Sparkles, FileText } from 'lucide-react';
+import { getAccountAuthMethods } from '@/lib/auth/d1-identities';
 import { requireSessionUser } from '@/lib/auth/session';
 import { getSessionDatabase } from '@/lib/auth/session-db';
+import { AccountLinkingPanel } from '@/components/auth/account-linking-panel';
 import { LineLinkCard } from '@/components/line/line-link-card';
 import { getD1TeacherProfile, updateD1TeacherProfile } from '@/lib/catalog/d1-teacher-editor';
 import { getD1TeacherTaxProfile, updateD1TeacherTaxProfile } from '@/lib/tax/d1-profiles';
@@ -17,7 +19,15 @@ const TEACHING_STYLE_OPTIONS = [
   { value: 'concept_based', label: 'เน้นความเข้าใจ', desc: 'ปูพื้นฐาน เข้าใจแก่นแท้' },
 ];
 
-export default async function EditProfilePage() {
+function flagEnabled(value?: string): boolean {
+  return ['1', 'true', 'yes', 'on'].includes((value || '').trim().toLowerCase());
+}
+
+export default async function EditProfilePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string; updated?: string; error?: string }>;
+}) {
   const d1 = getSessionDatabase();
   if (!d1) redirect('/login');
   const session = await requireSessionUser();
@@ -29,8 +39,19 @@ export default async function EditProfilePage() {
     SELECT line_user_id AS lineUserId, line_notification_enabled AS lineNotificationEnabled
     FROM accounts WHERE id = ? AND role = 'teacher'
   `).bind(teacherId).first() as { lineUserId?: string | null; lineNotificationEnabled?: number } | null;
+
+  const authMethods = await getAccountAuthMethods(d1, teacherId);
   const { env } = await import('cloudflare:workers');
+  const liffId = env.LINE_LIFF_ID?.trim() || process.env.NEXT_PUBLIC_LINE_LIFF_ID?.trim() || '';
+  const googleEnabled = Boolean(
+    (env.GOOGLE_OAUTH_CLIENT_ID?.trim() || process.env.GOOGLE_OAUTH_CLIENT_ID?.trim())
+    && (env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim()),
+  );
+  const notificationsConfigured = flagEnabled(env.LINE_NOTIFICATIONS_ENABLED)
+    && Boolean(env.LINE_CHANNEL_ACCESS_TOKEN?.trim());
+  const params = await searchParams;
   const teachingStyles = profile?.teachingStyle ? JSON.parse(profile.teachingStyle) as string[] : [];
+
   async function updateD1ProfileAction(formData: FormData) {
     'use server';
     const currentDb = getSessionDatabase();
@@ -71,17 +92,28 @@ export default async function EditProfilePage() {
     if (!taxResult.ok) redirect('/profile/edit?error=invalid');
     redirect('/profile/edit?updated=1');
   }
+
   return (
     <DashboardLayout title="แก้ไขโปรไฟล์" navItems={TEACHER_NAV_ITEMS} role="teacher" userName={session.displayName || 'คุณครู'}>
       <p className="mb-6 text-sm text-slate-500">ข้อมูลนี้จะแสดงบนโปรไฟล์สาธารณะหลังทีมงานอนุมัติ โปรไฟล์และคอร์สถูกเก็บใน Cloudflare D1</p>
       <div className="mb-6 max-w-2xl">
-        <LineLinkCard
-          authMode="d1"
-          liffIdOverride={env.LINE_LIFF_ID}
-          initialLinked={Boolean(lineAccount?.lineUserId)}
-          initialEnabled={lineAccount?.lineNotificationEnabled === 1}
-          handoffPath="/profile/edit"
-        />
+        <AccountLinkingPanel
+          initialMethods={authMethods}
+          googleEnabled={googleEnabled}
+          notificationsConfigured={notificationsConfigured}
+          liffId={liffId}
+          returnTo="/profile/edit"
+          googleStatus={params.google}
+        >
+          <LineLinkCard
+            authMode="d1"
+            liffIdOverride={liffId}
+            initialLinked={Boolean(lineAccount?.lineUserId || authMethods.lineLinked)}
+            initialEnabled={lineAccount?.lineNotificationEnabled === 1 || authMethods.lineNotificationEnabled}
+            handoffPath="/profile/edit"
+            notificationsConfigured={notificationsConfigured}
+          />
+        </AccountLinkingPanel>
       </div>
       <form action={updateD1ProfileAction} className="max-w-3xl space-y-6">
         <div className="form-card space-y-5 p-6 sm:p-8">

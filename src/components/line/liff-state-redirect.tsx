@@ -4,55 +4,73 @@
 //
 // กรณีปกติ `middleware` จัดการไปแล้วที่ฝั่ง server — component นี้เหลือหน้าที่สองอย่าง:
 //   1) เผื่อ URL หลุดจาก matcher ของ middleware ยังไปหน้าเป้าหมายได้
-//   2) เคสเดียวที่ server ห้ามแตะ: LIFF ส่ง auth code กลับมาพร้อม `liff.state`
-//      ซึ่งต้องให้ `liff.init()` แลกก่อนแล้วจึงย้ายหน้า
-//
-// สำคัญ: ห้ามปล่อยให้ LIFF SDK เป็นคนย้ายหน้า เพราะ SDK ต่อ path เข้ากับ
-// Endpoint URL ใน Console (เช่น endpoint `/my-profile` + `/payments`
-// = `/my-profile/payments` ที่ไม่มีหน้านี้) — ค่าใน `liff.state` คือ path จริงที่กด
+//   2) กรณี LINE ส่ง auth response มาพร้อม `liff.state` โดยไม่ผ่าน server redirect
+//      (เช่น fragment `#id_token=...`) โดยห้ามรบกวนหน้าที่กำลังประมวลผล OAuth callback อยู่
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { getLiffStatePath, hasLineAuthResponse } from '@/lib/line/liff-state';
 
-// กันไม่ให้ทำงานซ้ำเมื่อ effect รันหลายครั้ง (เช่น React strict mode)
-let started = false;
+function stripLiffStateFromUrl(search: string, hash: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('liff.state');
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ''}${hash}`;
+}
 
-export function LiffStateRedirect() {
+export function LiffStateRedirect({ liffId }: { liffId?: string }) {
+  const startedRef = useRef(false);
+
   useEffect(() => {
-    const { search, hash } = window.location;
+    if (startedRef.current) return;
+    const { pathname, search, hash } = window.location;
     const target = getLiffStatePath(search);
-    if (!target || started) return;
-    started = true;
+    if (!target) return;
+    startedRef.current = true;
 
-    if (!hasLineAuthResponse(search, hash)) {
-      window.location.replace(target);
+    const activeCallback = hasLineAuthResponse(search, hash);
+    const currentPathWithSearch = `${pathname}${search}`;
+    const targetPathname = new URL(target, window.location.origin).pathname;
+    const isCallbackAuthPage =
+      pathname === '/login' ||
+      pathname === '/register' ||
+      pathname === '/profile/edit' ||
+      (pathname === '/my-profile' &&
+        (targetPathname === '/my-profile' || new URLSearchParams(search).get('line_link') === '1'));
+
+    if (activeCallback && isCallbackAuthPage) {
+      if (new URLSearchParams(search).has('liff.state')) {
+        window.history.replaceState(null, '', stripLiffStateFromUrl(search, hash));
+      }
       return;
     }
 
-    // มี auth code ของ LINE ใน URL — ลบ `liff.state` ก่อน init เพื่อกันไม่ให้
-    // LIFF SDK ย้ายหน้าไป URL ที่ต่อ path กับ Endpoint แล้วค่อยไปหน้าเป้าหมายเอง
-    const params = new URLSearchParams(search);
-    params.delete('liff.state');
-    const query = params.toString();
-    window.history.replaceState(
-      null,
-      '',
-      `${window.location.pathname}${query ? `?${query}` : ''}${hash}`,
-    );
+    if (!activeCallback) {
+      if (target !== currentPathWithSearch) {
+        window.location.replace(target);
+      }
+      return;
+    }
 
+    // มี auth response ของ LINE ใน URL — ลบ `liff.state` ก่อน init เพื่อกันไม่ให้
+    // LIFF SDK ย้ายหน้าไป URL ที่ต่อ path กับ Endpoint แล้วค่อยไปหน้าเป้าหมายเอง
+    window.history.replaceState(null, '', stripLiffStateFromUrl(search, hash));
+
+    const resolvedLiffId = liffId?.trim() || process.env.NEXT_PUBLIC_LINE_LIFF_ID?.trim() || '';
     void (async () => {
       try {
-        const liffId = process.env.NEXT_PUBLIC_LINE_LIFF_ID?.trim() || '';
-        if (liffId) {
+        if (resolvedLiffId) {
           const { default: liff } = await import('@line/liff');
-          await liff.init({ liffId });
+          await liff.init({ liffId: resolvedLiffId });
         }
       } catch {
-        // แลก token ไม่สำเร็จ — ยังไงก็ไปหน้าที่ผู้ใช้กดดีกว่าค้างไว้
+        // แลก token ไม่สำเร็จ — ไปหน้าที่ผู้ใช้กดดีกว่าค้างไว้
       }
-      window.location.replace(target);
+      const latestPathWithSearch = `${window.location.pathname}${window.location.search}`;
+      if (target !== latestPathWithSearch) {
+        window.location.replace(target);
+      }
     })();
-  }, []);
+  }, [liffId]);
 
   return null;
 }

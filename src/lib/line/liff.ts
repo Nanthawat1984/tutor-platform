@@ -12,13 +12,15 @@ interface LineVerifyResponse {
   sub?: string;
   aud?: string;
   exp?: number;
+  name?: string;
+  email?: string;
   error?: string;
 }
 
 export async function verifyLineIdToken(
   idToken: string,
   expectedChannelId?: string,
-): Promise<{ lineUserId: string; channelId: string }> {
+): Promise<{ lineUserId: string; channelId: string; name?: string; email?: string }> {
   const channelId = expectedChannelId?.trim() || process.env.LINE_LOGIN_CHANNEL_ID?.trim();
   if (!channelId) throw new LineTokenVerificationError('LINE channel is not configured');
 
@@ -27,6 +29,7 @@ export async function verifyLineIdToken(
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) throw new LineTokenVerificationError();
@@ -43,5 +46,17 @@ export async function verifyLineIdToken(
     throw new LineTokenVerificationError();
   }
 
-  return { lineUserId: payload.sub, channelId: payload.aud };
+  const name = typeof payload.name === 'string' && payload.name.trim()
+    ? payload.name.trim()
+    : undefined;
+  const email = typeof payload.email === 'string' && payload.email.trim()
+    ? payload.email.trim().toLowerCase()
+    : undefined;
+
+  return {
+    lineUserId: payload.sub,
+    channelId: payload.aud,
+    ...(name ? { name } : {}),
+    ...(email ? { email } : {}),
+  };
 }

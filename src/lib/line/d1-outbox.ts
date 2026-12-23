@@ -133,7 +133,7 @@ export async function dispatchD1LineOutbox(
     try {
       const response = await fetch('https://api.line.me/v2/bot/message/push', {
         method: 'POST',
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(8000),
         headers: {
           Authorization: `Bearer ${accessToken}`,

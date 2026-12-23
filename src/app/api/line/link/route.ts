@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyLineIdToken, LineTokenVerificationError } from '@/lib/line/liff';
-import { checkRateLimit, sweepRateLimitBuckets } from '@/lib/rate-limit';
+import {
+  findAccountByIdentity,
+  isEmptySyntheticLineAccount,
+  LINE_ISSUER,
+  linkAccountIdentity,
+  reclaimEmptySyntheticLineAccount,
+} from '@/lib/auth/d1-identities';
 import { getSessionUser } from '@/lib/auth/session';
 import { getSessionDatabase } from '@/lib/auth/session-db';
+import { verifyLineIdToken, LineTokenVerificationError } from '@/lib/line/liff';
+import { checkRateLimit, sweepRateLimitBuckets } from '@/lib/rate-limit';
 
 function maskLineUserId(lineUserId: string): string {
   if (lineUserId.length <= 6) return '******';
@@ -36,6 +43,7 @@ async function linkD1Account(request: NextRequest) {
 
   const body = await request.json().catch(() => ({})) as Record<string, unknown>;
   const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+  const reclaimEmptyLineAccount = body.reclaimEmptyLineAccount === true;
   if (!idToken || idToken.length > 4096) {
     return NextResponse.json({ error: 'invalid_id_token' }, { status: 400 });
   }
@@ -58,8 +66,46 @@ async function linkD1Account(request: NextRequest) {
 
   const owner = await db.prepare('SELECT id FROM accounts WHERE line_user_id = ? LIMIT 1')
     .bind(lineUserId).first() as { id?: string } | null;
-  if (owner?.id && owner.id !== session.uid) {
-    return NextResponse.json({ error: 'line_account_already_linked' }, { status: 409 });
+  const existingIdentity = await findAccountByIdentity(db, LINE_ISSUER, lineUserId);
+  const conflictingAccountId = (owner?.id && owner.id !== session.uid)
+    ? owner.id
+    : (existingIdentity && existingIdentity.id !== session.uid)
+      ? existingIdentity.id
+      : null;
+
+  if (conflictingAccountId) {
+    const transferable = await isEmptySyntheticLineAccount(db, conflictingAccountId, session.role);
+    if (!transferable) {
+      return NextResponse.json({ error: 'line_account_already_linked' }, { status: 409 });
+    }
+    if (!reclaimEmptyLineAccount) {
+      return NextResponse.json(
+        { error: 'line_account_already_linked', transferable: true },
+        { status: 409 },
+      );
+    }
+    const reclaimed = await reclaimEmptySyntheticLineAccount(db, {
+      fromAccountId: conflictingAccountId,
+      expectedRole: session.role,
+    });
+    if (!reclaimed.ok) {
+      return NextResponse.json({ error: 'line_account_already_linked' }, { status: 409 });
+    }
+  }
+
+  const identityLink = await linkAccountIdentity(db, {
+    accountId: session.uid,
+    issuer: LINE_ISSUER,
+    subject: lineUserId,
+  });
+  if (!identityLink.ok) {
+    if (identityLink.error === 'already_linked') {
+      return NextResponse.json({ error: 'line_account_already_linked' }, { status: 409 });
+    }
+    if (identityLink.error === 'account_already_has_provider') {
+      return NextResponse.json({ error: 'account_already_has_provider' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'account_not_available' }, { status: 403 });
   }
 
   const notificationsEnabled = flagEnabled(env.LINE_NOTIFICATIONS_ENABLED)
@@ -71,6 +117,9 @@ async function linkD1Account(request: NextRequest) {
       WHERE id = ? AND role IN ('parent', 'teacher') AND disabled_at IS NULL
     `).bind(lineUserId, notificationsEnabled ? 1 : 0, now, session.uid).run();
     if (result.meta.changes !== 1) {
+      await db.prepare(`
+        DELETE FROM account_identities WHERE issuer = ? AND subject = ? AND account_id = ?
+      `).bind(LINE_ISSUER, lineUserId, session.uid).run().catch(() => undefined);
       return NextResponse.json({ error: 'account_not_available' }, { status: 403 });
     }
     // A link change invalidates messages addressed to the previous LINE user.
@@ -83,6 +132,9 @@ async function linkD1Account(request: NextRequest) {
     const currentOwner = await db.prepare('SELECT id FROM accounts WHERE line_user_id = ? LIMIT 1')
       .bind(lineUserId).first() as { id?: string } | null;
     if (currentOwner?.id && currentOwner.id !== session.uid) {
+      await db.prepare(`
+        DELETE FROM account_identities WHERE issuer = ? AND subject = ? AND account_id = ?
+      `).bind(LINE_ISSUER, lineUserId, session.uid).run().catch(() => undefined);
       return NextResponse.json({ error: 'line_account_already_linked' }, { status: 409 });
     }
     return NextResponse.json({ error: 'line_link_failed' }, { status: 503 });

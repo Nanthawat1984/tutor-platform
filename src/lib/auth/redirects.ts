@@ -8,10 +8,11 @@ const PENDING_PROFILE_SETUP_KEY = 'tutorfinder:pending-profile-setup';
  * Absolute URLs and protocol-relative URLs would create an open redirect.
  */
 export function getSafeRedirectPath(value: string | null | undefined, fallback = DEFAULT_POST_LOGIN_PATH) {
-  if (!value || !value.startsWith('/') || value.startsWith('//')) return fallback;
+  if (!value || /[\x00-\x1f\x7f\\]/.test(value) || !value.startsWith('/') || value.startsWith('//')) return fallback;
 
   try {
     const url = new URL(value, 'https://tutorfinder.invalid');
+    if (url.origin !== 'https://tutorfinder.invalid') return fallback;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return fallback;
