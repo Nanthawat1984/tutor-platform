@@ -74,6 +74,7 @@ const config: Config = {
       },
       backgroundImage: {
         "edu-gradient": "linear-gradient(115deg, rgb(37,99,235) 0%, rgb(79,70,229) 58%, rgb(124,58,237) 100%)",
+        "candy-gradient": "linear-gradient(135deg, rgb(244,90,150) 0%, rgb(255,120,180) 50%, rgb(255,161,205) 100%)",
         "hero-gradient": "linear-gradient(125deg, rgb(30,64,175) 0%, rgb(37,99,235) 38%, rgb(91,75,224) 72%, rgb(8,145,178) 100%)",
         "card-gradient": "linear-gradient(135deg, rgba(191,219,254,0.28), rgba(221,214,254,0.16))",
         "sidebar-gradient": "linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(248,250,252,0.96) 100%)",
