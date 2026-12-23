@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -31,20 +30,24 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
       {/* Modal */}
       <div
         className={cn(
-          'relative z-10 w-full rounded-2xl border border-violet-100 bg-white/95 shadow-[0_24px_70px_rgba(76,29,149,0.18)] backdrop-blur',
+          'relative z-10 w-full rounded-2xl border border-slate-200/90 bg-white/95 shadow-elevated backdrop-blur-xl',
           'max-h-[92vh] overflow-y-auto',
           sizeStyles[size]
         )}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dialog-title"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-violet-100 px-4 py-4 sm:px-6">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-4 py-4 sm:px-6">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+            <h2 id="dialog-title" className="text-lg font-semibold text-slate-900">{title}</h2>
             {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
           </div>
           <button
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] rounded-xl p-2 text-slate-400 transition-colors hover:bg-violet-50 hover:text-violet-700"
+            className="min-h-[44px] min-w-[44px] rounded-xl p-2 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-700"
+            aria-label="ปิดหน้าต่าง"
           >
             <X className="h-5 w-5" />
           </button>

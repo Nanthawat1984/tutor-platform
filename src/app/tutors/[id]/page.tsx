@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, GraduationCap, MapPin, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, MapPin, Star } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { getPublicTutorById } from '@/lib/seo/public-teachers';
 import { formatCurrency, getInitials } from '@/lib/utils';
 import { serializeJsonLd, SITE_URL } from '@/lib/seo/site';
+import { PublicHeader } from '@/components/layout/public-header';
 
 interface TutorPageProps {
   params: Promise<{ id: string }>;
@@ -73,16 +74,7 @@ export default async function PublicTutorPage({ params }: TutorPageProps) {
 
   return (
     <main className="app-shell min-h-screen">
-      <header className="border-b-2 border-pink-100 bg-white/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
-          <Link href="/tutors" className="inline-flex items-center gap-2 text-sm font-bold text-pink-600 hover:text-pink-800">
-            <ArrowLeft className="h-4 w-4" /> กลับไปค้นหาครู
-          </Link>
-          <Link href="/" className="flex items-center gap-2 text-sm font-extrabold text-pink-600">
-            <GraduationCap className="h-5 w-5" /> TutorFinder
-          </Link>
-        </div>
-      </header>
+      <PublicHeader />
 
       <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14">
         <Card className="overflow-hidden p-0">

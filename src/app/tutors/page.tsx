@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, BookOpen, GraduationCap, MapPin, Search, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, MapPin, Search, Star } from 'lucide-react';
+import { PublicHeader } from '@/components/layout/public-header';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { getInitials } from '@/lib/utils';
@@ -41,21 +42,7 @@ export default async function PublicTutorsPage() {
 
   return (
     <main className="app-shell min-h-screen">
-      <header className="border-b-2 border-pink-100 bg-white/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="TutorFinder หน้าหลัก">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-edu-gradient shadow-button">
-              <GraduationCap className="h-5 w-5 text-white" />
-            </div>
-            <span className="font-display text-xl font-extrabold tracking-tight text-pink-600">
-              Tutor<span className="text-rose-400">Finder</span>
-            </span>
-          </Link>
-          <Link href="/register?role=parent" className="rounded-2xl bg-edu-gradient px-4 py-2 text-sm font-bold text-white shadow-button">
-            เริ่มใช้งานฟรี
-          </Link>
-        </div>
-      </header>
+      <PublicHeader />
 
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="max-w-3xl">

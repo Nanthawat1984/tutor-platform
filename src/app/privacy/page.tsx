@@ -1,5 +1,5 @@
-import Link from 'next/link';
-import { GraduationCap, Heart, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Heart, ShieldCheck } from 'lucide-react';
+import { PublicHeader } from '@/components/layout/public-header';
 
 const SECTIONS = [
   {
@@ -44,25 +44,7 @@ export const metadata = {
 export default function PrivacyPage() {
   return (
     <div className="app-shell">
-      <header className="sticky top-0 z-50 border-b-2 border-pink-100 bg-white/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-edu-gradient shadow-button">
-              <GraduationCap className="h-5 w-5 text-white" />
-            </div>
-            <span className="font-display text-xl font-extrabold tracking-tight text-pink-600">
-              Tutor<span className="text-rose-400">Finder</span>
-            </span>
-          </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-pink-50 hover:text-pink-600"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            กลับหน้าหลัก
-          </Link>
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <div className="mb-10 text-center">

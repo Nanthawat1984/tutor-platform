@@ -11,6 +11,19 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        /* Keep legacy pink utility classes as a restrained coral/rose accent. */
+        pink: {
+          50: "#fff5f6",
+          100: "#ffe6e9",
+          200: "#ffcbd3",
+          300: "#fda4b2",
+          400: "#fb7188",
+          500: "#f05276",
+          600: "#da365e",
+          700: "#b92c4f",
+          800: "#98233f",
+          900: "#761a32",
+        },
         border:      "rgb(var(--border) / <alpha-value>)",
         input:       "rgb(var(--input) / <alpha-value>)",
         ring:        "rgb(var(--ring) / <alpha-value>)",
@@ -40,7 +53,7 @@ const config: Config = {
           DEFAULT:    "rgb(var(--card) / <alpha-value>)",
           foreground: "rgb(var(--card-foreground) / <alpha-value>)",
         },
-        /* ── Candy accents ── */
+        /* ── Supporting palette ── */
         candy: {
           pink:   "rgb(var(--candy-pink) / <alpha-value>)",
           mint:   "rgb(var(--candy-mint) / <alpha-value>)",
@@ -56,22 +69,22 @@ const config: Config = {
         "4xl": "2rem",
       },
       fontFamily: {
-        sans: ["Sarabun", "Baloo 2", "sans-serif"],
-        display: ["Baloo 2", "Sarabun", "sans-serif"],
+        sans: ["Sarabun", "sans-serif"],
+        display: ["Sarabun", "sans-serif"],
       },
       backgroundImage: {
-        "edu-gradient": "linear-gradient(135deg, rgb(244,90,150) 0%, rgb(255,120,180) 50%, rgb(255,161,205) 100%)",
-        "hero-gradient": "linear-gradient(135deg, rgb(185,42,100) 0%, rgb(219,60,124) 40%, rgb(255,120,180) 100%)",
-        "card-gradient": "linear-gradient(135deg, rgba(255,161,205,0.12), rgba(255,199,224,0.06))",
-        "sidebar-gradient": "linear-gradient(180deg, rgba(255,251,253,0.95) 0%, rgba(255,243,248,0.95) 100%)",
+        "edu-gradient": "linear-gradient(115deg, rgb(37,99,235) 0%, rgb(79,70,229) 58%, rgb(124,58,237) 100%)",
+        "hero-gradient": "linear-gradient(125deg, rgb(30,64,175) 0%, rgb(37,99,235) 38%, rgb(91,75,224) 72%, rgb(8,145,178) 100%)",
+        "card-gradient": "linear-gradient(135deg, rgba(191,219,254,0.28), rgba(221,214,254,0.16))",
+        "sidebar-gradient": "linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(248,250,252,0.96) 100%)",
       },
       boxShadow: {
-        "card":     "0 6px 24px -6px rgba(244,90,150,0.16), 0 2px 8px rgba(244,90,150,0.08)",
-        "elevated": "0 20px 48px -10px rgba(244,90,150,0.25), 0 6px 16px rgba(244,90,150,0.10)",
-        "button":   "0 5px 0 rgba(219,60,124,0.35), 0 8px 20px rgba(244,90,150,0.25)",
-        "glow":     "0 0 24px rgba(255,120,180,0.45)",
-        "inner-lg": "inset 0 2px 8px rgba(244,90,150,0.08)",
-        "sticker":  "0 8px 0 rgba(244,90,150,0.18), 0 6px 24px -6px rgba(244,90,150,0.16)",
+        "card":     "0 8px 28px -12px rgba(30,64,175,0.18), 0 2px 8px rgba(15,23,42,0.04)",
+        "elevated": "0 18px 42px -18px rgba(30,64,175,0.28), 0 6px 16px rgba(15,23,42,0.08)",
+        "button":   "0 8px 18px -8px rgba(37,99,235,0.50)",
+        "glow":     "0 0 24px rgba(96,165,250,0.32)",
+        "inner-lg": "inset 0 1px 4px rgba(15,23,42,0.05)",
+        "sticker":  "0 8px 28px -12px rgba(30,64,175,0.18), 0 2px 8px rgba(15,23,42,0.04)",
       },
       animation: {
         "fadeInUp":     "fadeInUp 0.5s ease both",
@@ -96,7 +109,7 @@ const config: Config = {
         wiggle:      { "0%,100%": { transform: "rotate(-4deg)" }, "50%": { transform: "rotate(4deg)" } },
         bounceSoft:  { "0%,100%": { transform: "translateY(0)" }, "40%": { transform: "translateY(-8px)" }, "60%": { transform: "translateY(-4px)" } },
         popIn:       { "0%": { transform: "scale(0)" }, "70%": { transform: "scale(1.15)" }, "100%": { transform: "scale(1)" } },
-        pulseGlow:   { "0%,100%": { boxShadow: "0 0 0 0 rgba(244,90,150,0.35)" }, "50%": { boxShadow: "0 0 0 10px rgba(244,90,150,0)" } },
+        pulseGlow:   { "0%,100%": { boxShadow: "0 0 0 0 rgba(37,99,235,0.25)" }, "50%": { boxShadow: "0 0 0 10px rgba(37,99,235,0)" } },
         sparkle:     { "0%,100%": { opacity: "0.4", transform: "scale(0.8) rotate(0deg)" }, "50%": { opacity: "1", transform: "scale(1.15) rotate(20deg)" } },
         gradientShift:{ "0%": { backgroundPosition: "0% 50%" }, "50%": { backgroundPosition: "100% 50%" }, "100%": { backgroundPosition: "0% 50%" } },
       },

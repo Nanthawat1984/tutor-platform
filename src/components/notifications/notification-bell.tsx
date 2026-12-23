@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
+import { Toast } from '@/components/ui/toast';
 
 interface NotificationItem {
   id: string;
@@ -19,6 +20,13 @@ export default function NotificationBell({ roleHref = '/notifications' }: { role
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [feedback, setFeedback] = useState<{ message: string; variant: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   async function refresh() {
     try {
@@ -43,21 +51,32 @@ export default function NotificationBell({ roleHref = '/notifications' }: { role
   }, []);
 
   async function markAll() {
-    await fetch('/api/notifications', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'readAll' }),
-    }).catch(() => undefined);
+    let saved = false;
+    try {
+      const response = await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'readAll' }),
+      });
+      saved = response.ok;
+    } catch {
+      saved = false;
+    }
     setUnread(0);
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setFeedback(saved
+      ? { message: 'อ่านการแจ้งเตือนทั้งหมดแล้ว', variant: 'success' }
+      : { message: 'อัปเดตในหน้านี้แล้ว แต่บันทึกกลับระบบไม่สำเร็จ', variant: 'error' });
   }
 
   return (
     <div className="relative">
       <button
         onClick={() => { setOpen((v) => !v); if (!open) refresh(); }}
-        className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-pink-100 bg-white/80 text-slate-600 shadow-sm transition-colors hover:bg-pink-50 hover:text-pink-600"
+        className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white/85 text-slate-600 shadow-sm transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
         aria-label={unread > 0 ? `การแจ้งเตือน (${unread} ยังไม่อ่าน)` : 'การแจ้งเตือน'}
+        aria-expanded={open}
+        aria-haspopup="dialog"
       >
         <Bell className="h-5 w-5" />
         {unread > 0 && (
@@ -69,11 +88,11 @@ export default function NotificationBell({ roleHref = '/notifications' }: { role
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-pink-100 bg-white p-2 shadow-elevated">
-            <div className="flex items-center justify-between px-2 py-1.5">
-              <p className="text-sm font-bold text-slate-800">การแจ้งเตือน</p>
+          <section id="notification-popover" role="dialog" aria-labelledby="notification-popover-title" className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-elevated backdrop-blur-xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-2 py-2">
+              <p id="notification-popover-title" className="text-sm font-bold text-slate-900">การแจ้งเตือน</p>
               {unread > 0 && (
-                <button onClick={markAll} className="text-xs font-semibold text-pink-600 hover:underline">
+                <button onClick={markAll} className="min-h-8 rounded-lg px-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 hover:underline">
                   อ่านทั้งหมด
                 </button>
               )}
@@ -87,17 +106,18 @@ export default function NotificationBell({ roleHref = '/notifications' }: { role
             ) : (
               <ul className="max-h-80 overflow-y-auto">
                 {items.map((n) => (
-                  <li key={n.id} className={`rounded-xl px-3 py-2.5 ${n.isRead ? '' : 'bg-pink-50/70'}`}>
+                  <li key={n.id} className={`rounded-xl px-3 py-2.5 ${n.isRead ? '' : 'bg-blue-50/70'}`}>
                     <p className="text-xs font-bold text-slate-800">{n.title}</p>
                     <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{n.body}</p>
                   </li>
                 ))}
               </ul>
             )}
-            <a href={roleHref} className="mt-1 block rounded-xl px-3 py-2 text-center text-xs font-bold text-pink-600 hover:bg-pink-50">
+            {feedback && <Toast message={feedback.message} variant={feedback.variant} className="mx-1 mt-2" />}
+            <a href={roleHref} className="mt-1 block rounded-xl px-3 py-2 text-center text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50">
               ดูทั้งหมด →
             </a>
-          </div>
+          </section>
         </>
       )}
     </div>

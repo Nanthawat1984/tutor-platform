@@ -12,17 +12,17 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<string, string> = {
   primary:
-    'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-button ' +
-    'hover:from-pink-600 hover:to-rose-600 hover:shadow-elevated hover:-translate-y-0.5 ' +
-    'active:translate-y-1 focus:ring-pink-400',
+    'bg-edu-gradient text-white shadow-button ' +
+    'hover:shadow-elevated hover:-translate-y-0.5 ' +
+    'active:translate-y-px focus:ring-blue-400',
   secondary:
-    'bg-pink-100 text-pink-700 ' +
-    'hover:bg-pink-200 hover:-translate-y-0.5 focus:ring-pink-300',
+    'bg-violet-100 text-violet-800 ' +
+    'hover:bg-violet-200 hover:-translate-y-0.5 focus:ring-violet-300',
   outline:
-    'border-2 border-pink-200 bg-white/85 text-pink-600 shadow-card backdrop-blur ' +
-    'hover:border-pink-300 hover:bg-pink-50 hover:-translate-y-0.5 hover:shadow-elevated focus:ring-pink-300',
+    'border border-slate-200 bg-white/90 text-blue-700 shadow-sm backdrop-blur ' +
+    'hover:border-blue-200 hover:bg-blue-50/70 hover:-translate-y-0.5 hover:shadow-card focus:ring-blue-300',
   ghost:
-    'text-slate-600 hover:bg-pink-50 hover:text-pink-600 focus:ring-pink-300',
+    'text-slate-600 hover:bg-blue-50 hover:text-blue-700 focus:ring-blue-300',
   danger:
     'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm ' +
     'hover:from-rose-700 hover:to-red-700 hover:-translate-y-0.5 focus:ring-rose-500',

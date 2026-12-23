@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import NotificationBell from '@/components/notifications/notification-bell';
 import UnreadMessagesBadge from '@/components/chat/unread-badge';
+import { ThemeToggle } from '@/components/theme/theme-controller';
 import {
   BookOpen,
   CalendarCheck,
@@ -39,15 +40,15 @@ interface DashboardLayoutProps {
 const ROLE_CONFIG = {
   teacher: {
     label: 'ครูพิเศษ',
-    gradient: 'from-violet-500 to-purple-500',
+    gradient: 'from-violet-600 to-indigo-600',
     color: 'text-violet-700',
     bg: 'bg-violet-100',
   },
   parent: {
     label: 'ผู้ปกครอง',
-    gradient: 'from-pink-500 to-rose-500',
-    color: 'text-pink-700',
-    bg: 'bg-pink-100',
+    gradient: 'from-blue-600 to-cyan-500',
+    color: 'text-blue-700',
+    bg: 'bg-blue-100',
   },
   admin: {
     label: 'แอดมิน',
@@ -99,12 +100,12 @@ export function DashboardLayout({
   const SidebarContent = () => (
     <>
       {/* Logo */}
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b-2 border-pink-100/80 px-5">
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200/80 px-5">
         <div className={`flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br ${config.gradient} shadow-button`}>
           <GraduationCap className="h-5 w-5 text-white" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-extrabold text-pink-600 tracking-tight">TutorFinder</p>
+          <p className="truncate text-base font-bold tracking-tight text-slate-900">TutorFinder</p>
           <span className={`rounded-full ${config.bg} ${config.color} px-2 py-0.5 text-[10px] font-bold`}>
             {config.label}
           </span>
@@ -112,7 +113,7 @@ export function DashboardLayout({
         {/* Close button — visible on mobile only */}
         <button
           onClick={closeSidebar}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl hover:bg-pink-100 lg:hidden transition-transform hover:rotate-90"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 lg:hidden"
           aria-label="ปิดเมนู"
         >
           <X className="h-5 w-5 text-slate-500" />
@@ -121,7 +122,7 @@ export function DashboardLayout({
 
       {/* Nav Items */}
       <nav className="flex-1 overflow-y-auto px-2 py-4">
-        <p className="mb-2 px-4 text-[10px] font-bold uppercase tracking-widest text-pink-400">เมนูหลัก</p>
+        <p className="mb-2 px-4 text-[10px] font-bold uppercase tracking-widest text-slate-400">เมนูหลัก</p>
         <ul className="space-y-0.5">
           {navItems.map((item, index) => {
             const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
@@ -131,23 +132,24 @@ export function DashboardLayout({
                   href={item.href}
                   onClick={closeSidebar}
                   className={cn(
-                    'sidebar-nav-item min-w-0',
+                    'sidebar-nav-item group min-w-0',
                     isActive && 'active'
                   )}
+                  aria-current={isActive ? 'page' : undefined}
                 >
                   {item.icon && (
                     <span className={cn(
                       'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors',
                       isActive
-                        ? 'bg-pink-500 text-white shadow-sm'
-                        : 'bg-pink-50 text-pink-500 group-hover:bg-pink-100'
+                        ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-500 group-hover:bg-blue-100 group-hover:text-blue-700'
                     )}>
                       {item.icon}
                     </span>
                   )}
                   <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">{item.label}</span>
                   {item.unreadBadge && <UnreadMessagesBadge />}
-                  {isActive && <ChevronRight className="h-4 w-4 shrink-0 text-pink-500" />}
+                  {isActive && <ChevronRight className="h-4 w-4 shrink-0 text-blue-600" />}
                 </Link>
               </li>
             );
@@ -156,9 +158,9 @@ export function DashboardLayout({
       </nav>
 
       {/* User & Logout */}
-      <div className="shrink-0 border-t-2 border-pink-100/80 p-4">
+      <div className="shrink-0 border-t border-slate-200/80 p-4">
         {userName && (
-          <div className="mb-3 flex items-center gap-3 rounded-2xl bg-pink-50/70 px-3 py-2.5">
+          <div className="mb-3 flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/90 px-3 py-2.5">
             <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${config.gradient} text-sm font-bold text-white shadow-sm`}>
               {userName.charAt(0).toUpperCase()}
             </div>
@@ -173,7 +175,7 @@ export function DashboardLayout({
             await fetch('/api/auth/session', { method: 'DELETE' });
             window.location.href = '/login';
           }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600"
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-700"
         >
           <LogOut className="h-4 w-4" />
           ออกจากระบบ
@@ -220,7 +222,9 @@ export function DashboardLayout({
           <header className="dashboard-header">
             <button
               onClick={openSidebar}
-              className="mr-3 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-pink-50 lg:hidden transition-transform hover:scale-110"
+              className="mr-3 flex h-10 w-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 lg:hidden"
+              aria-label="เปิดเมนู"
+              aria-expanded={sidebarOpen}
             >
               <Menu className="h-5 w-5 text-slate-600" />
             </button>
@@ -231,6 +235,7 @@ export function DashboardLayout({
               )}
               <div className="ml-auto flex items-center gap-2 shrink-0">
                 <NotificationBell roleHref="/notifications" />
+                <ThemeToggle />
                 <span className={`hidden rounded-full ${config.bg} ${config.color} px-3 py-1 text-xs font-bold sm:inline`}>
                   {config.label}
                 </span>
@@ -263,7 +268,7 @@ export function StatCard({
   label,
   value,
   icon,
-  iconGradient = 'from-pink-500 to-rose-500',
+  iconGradient = 'from-blue-600 via-indigo-600 to-violet-600',
   subtext,
   trend,
 }: StatCardProps) {
@@ -308,9 +313,9 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-pink-200/70 bg-pink-50/40 px-6 py-14 text-center">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-blue-50/45 px-6 py-14 text-center">
       {icon && (
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-pink-100 text-pink-500 shadow-sm animate-float">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-100 to-violet-100 text-blue-700 shadow-sm">
           {icon}
         </div>
       )}
@@ -355,11 +360,36 @@ export function SectionCard({
 }) {
   return (
     <div className="glass-card overflow-hidden">
-      <div className="flex items-center justify-between border-b-2 border-pink-100/80 px-5 py-4 sm:px-6">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
         <h2 className="text-base font-bold text-slate-900">{title}</h2>
         {action}
       </div>
       <div className="p-5 sm:p-6">{children}</div>
     </div>
+  );
+}
+
+export function WelcomeBanner({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <section className="hero-gradient relative isolate mb-6 overflow-hidden rounded-3xl p-6 text-white shadow-elevated sm:mb-7 sm:p-8">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 z-0 h-56 w-56 rounded-full border border-white/15 bg-white/10 blur-[1px]" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-1/3 z-0 h-48 w-48 rounded-full bg-cyan-300/15 blur-3xl" />
+      <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="max-w-2xl">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-blue-100">TutorFinder · Learning dashboard</p>
+          <h2 className="text-2xl font-bold leading-tight text-white sm:text-3xl">{title}</h2>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-blue-50/90 sm:text-base">{description}</p>
+        </div>
+        {children && <div className="flex shrink-0 flex-wrap gap-2">{children}</div>}
+      </div>
+    </section>
   );
 }
